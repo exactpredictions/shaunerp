@@ -11,7 +11,7 @@
     <header class="page-head">
         <div><p class="eyebrow">CRM · Quotes</p><h1>@(_isNew ? "Add quote" : "Edit quote")</h1></div>
         <div class="inline-actions">
-            @if (!_isNew && string.Equals(_model.QuoteStage, "Accepted", StringComparison.OrdinalIgnoreCase))
+            @if (_isLocked)
             {
                 <button class="btn" type="button" disabled="@_converting" @onclick="CreateOrderAsync">Create sales order</button>
             }
@@ -25,6 +25,11 @@
         <EditForm Model="_model" OnValidSubmit="SaveAsync" class="form-card form-wide">
             @if (!string.IsNullOrEmpty(_error)) { <div class="alert">@_error</div> }
             @if (!string.IsNullOrEmpty(_ok)) { <div class="ok-msg">@_ok</div> }
+            @if (_isLocked)
+            {
+                <p class="muted">This quote is accepted and locked. Create a sales order from these terms, or start a revised quote.</p>
+            }
+            <fieldset disabled="@_isLocked" style="border:0;margin:0;padding:0">
             <div class="form-grid">
                 <label>Quote number <InputText @bind-Value="_model.QuoteNumber" /></label>
                 <label>Subject <InputText @bind-Value="_model.Subject" required /></label>
@@ -58,10 +63,14 @@
 
             <label style="margin-top:1rem">Terms <InputTextArea @bind-Value="_model.Terms" rows="2" /></label>
             <label>Description <InputTextArea @bind-Value="_model.Description" rows="2" /></label>
+            </fieldset>
 
             <div class="form-actions">
-                <button class="btn" type="submit">@(_isNew ? "Create" : "Save")</button>
-                @if (!_isNew) { <button class="btn ghost danger" type="button" @onclick="DeleteAsync">Delete</button> }
+                @if (!_isLocked)
+                {
+                    <button class="btn" type="submit">@(_isNew ? "Create" : "Save")</button>
+                    @if (!_isNew) { <button class="btn ghost danger" type="button" @onclick="DeleteAsync">Delete</button> }
+                }
             </div>
         </EditForm>
     }
@@ -74,6 +83,8 @@
     private List<QuoteLine> _lines = [new() { Quantity = 1 }];
     private string? _error, _ok;
     private bool _converting;
+    private string? _persistedStage;
+    private bool _isLocked => !_isNew && string.Equals(_persistedStage, "Accepted", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -83,11 +94,13 @@
         {
             _model = new Quote { QuoteOwner = "admin", QuoteStage = "Draft", CurrencyCode = "INR", ValidUntil = DateTime.UtcNow.AddDays(30) };
             _lines = [new QuoteLine { Quantity = 1 }];
+            _persistedStage = _model.QuoteStage;
             _loading = false; return;
         }
         var row = await Crm.GetQuoteAsync(Id);
         if (row is null) { _missing = true; _loading = false; return; }
         _model = row;
+        _persistedStage = row.QuoteStage;
         _lines = row.Lines?.ToList() ?? [new QuoteLine { Quantity = 1 }];
         _loading = false;
     }
@@ -99,11 +112,19 @@
         _error = null; _ok = null;
         _model.Lines = _lines;
         if (_isNew) { var c = await Crm.CreateQuoteAsync(_model); Nav.NavigateTo($"/crm/quotes/{c.Id}"); return; }
-        var u = await Crm.UpdateQuoteAsync(Id, _model);
-        if (u is null) { _error = "Not found."; return; }
-        _model = u;
-        _lines = u.Lines?.ToList() ?? _lines;
-        _ok = "Saved.";
+        try
+        {
+            var u = await Crm.UpdateQuoteAsync(Id, _model);
+            if (u is null) { _error = "Not found."; return; }
+            _model = u;
+            _persistedStage = u.QuoteStage;
+            _lines = u.Lines?.ToList() ?? _lines;
+            _ok = "Saved.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
     }
 
     private async Task CreateOrderAsync()
@@ -124,7 +145,14 @@
 
     private async Task DeleteAsync()
     {
-        if (await Crm.DeleteQuoteAsync(Id)) Nav.NavigateTo("/crm/quotes");
-        else _error = "Delete failed.";
+        try
+        {
+            if (await Crm.DeleteQuoteAsync(Id)) Nav.NavigateTo("/crm/quotes");
+            else _error = "Delete failed.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
     }
 }

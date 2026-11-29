@@ -247,6 +247,7 @@ public partial class CrmService
         EnsureCrmAccess(Permissions.CrmQuotesUpdate);
         var row = await TenantFilter(_db.Quotes).Include(q => q.Lines).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (row is null) return null;
+        EnsureQuoteMutable(row);
 
         row.CompanyId = RequireCompanyId();
         row.QuoteOwner = update.QuoteOwner;
@@ -295,6 +296,7 @@ public partial class CrmService
         EnsureCrmAccess(Permissions.CrmQuotesDelete);
         var row = await FindOwnedAsync(_db.Quotes, id, ct);
         if (row is null) return false;
+        EnsureQuoteMutable(row);
         _db.Quotes.Remove(row);
         await _db.SaveChangesAsync(ct);
         return true;
@@ -490,5 +492,18 @@ public partial class CrmService
     {
         quote.Subtotal = quote.Lines.Sum(ComputeLineTotal);
         quote.GrandTotal = Math.Max(0, quote.Subtotal - quote.Discount + quote.Tax);
+    }
+
+    /// <summary>
+    /// Accepted quotes are the commercial source for CreateFromQuoteAsync.
+    /// Mutating lines after accept silently changes the order that conversion will create.
+    /// </summary>
+    private static void EnsureQuoteMutable(Quote quote)
+    {
+        if (string.Equals(quote.QuoteStage, "Accepted", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "Accepted quotes cannot be changed. Create a revised quote instead.");
+        }
     }
 }
