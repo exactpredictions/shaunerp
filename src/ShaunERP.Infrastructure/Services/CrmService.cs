@@ -766,6 +766,20 @@ public partial class CrmService : ICrmService
         deal.PartyId ??= await ResolveRelatedPartyIdAsync(deal, ct);
         _db.Opportunities.Add(deal);
         await _db.SaveChangesAsync(ct);
+
+        if (IsClosedWonStage(deal.Stage) && deal.CustomerId is null)
+        {
+            var (ok, error, _) = await WinOpportunityAsync(deal.Id, deal.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not create a customer for the won opportunity.");
+        }
+        else if (IsClosedLostStage(deal.Stage))
+        {
+            var (ok, error) = await LoseOpportunityAsync(deal.Id, deal.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not mark the opportunity lost.");
+        }
+
         return deal;
     }
 
@@ -774,6 +788,8 @@ public partial class CrmService : ICrmService
         EnsureCrmAccess(Permissions.CrmOpportunitiesUpdate);
         var row = await FindOwnedAsync(_db.Opportunities, id, ct);
         if (row is null) return null;
+
+        var wasLost = IsClosedLostStage(row.Stage);
 
         row.CompanyId = RequireCompanyId();
         row.DealOwner = update.DealOwner;
@@ -809,6 +825,23 @@ public partial class CrmService : ICrmService
         row.PartyId = update.PartyId ?? row.PartyId ?? await ResolveRelatedPartyIdAsync(row, ct);
 
         await _db.SaveChangesAsync(ct);
+
+        if (IsClosedWonStage(row.Stage) && row.CustomerId is null)
+        {
+            var (ok, error, _) = await WinOpportunityAsync(id, update.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not create a customer for the won opportunity.");
+            return await FindOwnedAsync(_db.Opportunities, id, ct) ?? row;
+        }
+
+        if (IsClosedLostStage(row.Stage) && !wasLost)
+        {
+            var (ok, error) = await LoseOpportunityAsync(id, update.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not mark the opportunity lost.");
+            return await FindOwnedAsync(_db.Opportunities, id, ct) ?? row;
+        }
+
         return row;
     }
 
@@ -927,10 +960,25 @@ public partial class CrmService : ICrmService
         EnsureCrmAccess(Permissions.CrmOpportunitiesUpdate);
         var row = await FindOwnedAsync(_db.Opportunities, id, ct);
         if (row is null) return null;
+
+        if (IsClosedWonStage(stage))
+        {
+            var (ok, error, _) = await WinOpportunityAsync(id, row.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not create a customer for the won opportunity.");
+            return await FindOwnedAsync(_db.Opportunities, id, ct);
+        }
+
+        if (IsClosedLostStage(stage))
+        {
+            var (ok, error) = await LoseOpportunityAsync(id, row.WinLossReason, ct);
+            if (!ok)
+                throw new InvalidOperationException(error ?? "Could not mark the opportunity lost.");
+            return await FindOwnedAsync(_db.Opportunities, id, ct);
+        }
+
         row.Stage = stage;
         ApplyStageProbability(row);
-        if (stage is "Closed Won" or "Closed Lost")
-            row.ActualCloseDate ??= DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
         return row;
     }
@@ -1256,6 +1304,12 @@ public partial class CrmService : ICrmService
             _ => DateTime.SpecifyKind(dt, DateTimeKind.Utc)
         };
     }
+
+    private static bool IsClosedWonStage(string? stage)
+        => string.Equals(stage, "Closed Won", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsClosedLostStage(string? stage)
+        => string.Equals(stage, "Closed Lost", StringComparison.OrdinalIgnoreCase);
 
     private static void ApplyStageProbability(Opportunity deal)
     {
