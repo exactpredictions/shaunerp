@@ -1,4 +1,7 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using ShaunERP.Api.Controllers;
 using ShaunERP.Core.Crm;
 using ShaunERP.Core.Finance;
 using ShaunERP.Core.Identity;
@@ -91,6 +94,87 @@ public class TenantIsolationTests
         Assert.Single(invoices);
         Assert.Equal(1, invoices[0].CompanyId);
         Assert.Null(await finance.GetInvoiceAsync(2));
+    }
+
+    [Fact]
+    public async Task CompaniesApi_HidesOtherTenantsFromCompanyUsers()
+    {
+        var options = new DbContextOptionsBuilder<ShaunErpDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var db = new ShaunErpDbContext(options);
+        db.Users.Add(new User
+        {
+            Id = 5,
+            Username = "clerk",
+            Email = "clerk@a.example",
+            FirstName = "A",
+            LastName = "Clerk",
+            PasswordHash = "x",
+            IsActive = true
+        });
+        db.Companies.AddRange(
+            new Company { Id = 1, Name = "Tenant A", Domain = "a.example", Description = "Our books" },
+            new Company { Id = 2, Name = "Secret Tenant B", Domain = "secret.example", Description = "Confidential client" });
+        db.CompanyUsers.Add(new CompanyUser { Id = 1, UserId = 5, CompanyId = 1 });
+        db.CompanyModules.Add(new CompanyModule
+        {
+            CompanyId = 2,
+            ModuleKey = "finance",
+            ModuleName = "SecretFinanceModule",
+            IsEnabled = true
+        });
+        await db.SaveChangesAsync();
+
+        var tenant = new TenantContext();
+        tenant.Set(new TenantContextSnapshot
+        {
+            UserId = 5,
+            CompanyId = 1,
+            CompanyName = "Tenant A",
+            IsSystemAdmin = false
+        });
+
+        var result = await new CompaniesController(db, tenant).List(CancellationToken.None);
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var json = JsonSerializer.Serialize(ok.Value);
+
+        Assert.Contains("Tenant A", json);
+        Assert.Contains("a.example", json);
+        Assert.DoesNotContain("Secret Tenant B", json);
+        Assert.DoesNotContain("secret.example", json);
+        Assert.DoesNotContain("Confidential client", json);
+        Assert.DoesNotContain("SecretFinanceModule", json);
+    }
+
+    [Fact]
+    public async Task CompaniesApi_SystemAdminCanListEveryTenant()
+    {
+        var options = new DbContextOptionsBuilder<ShaunErpDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var db = new ShaunErpDbContext(options);
+        db.Companies.AddRange(
+            new Company { Id = 1, Name = "Tenant A" },
+            new Company { Id = 2, Name = "Tenant B" });
+        await db.SaveChangesAsync();
+
+        var tenant = new TenantContext();
+        tenant.Set(new TenantContextSnapshot
+        {
+            UserId = 1,
+            CompanyId = 1,
+            IsSystemAdmin = true
+        });
+
+        var result = await new CompaniesController(db, tenant).List(CancellationToken.None);
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var json = JsonSerializer.Serialize(ok.Value);
+
+        Assert.Contains("Tenant A", json);
+        Assert.Contains("Tenant B", json);
     }
 
     [Fact]
