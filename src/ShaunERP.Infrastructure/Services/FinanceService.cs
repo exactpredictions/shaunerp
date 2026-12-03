@@ -333,7 +333,7 @@ public class FinanceService : IFinanceService
         row.Lines.Clear();
         foreach (var line in update.Lines ?? [])
         {
-            var newLine = new InvoiceLine
+            row.Lines.Add(new InvoiceLine
             {
                 CompanyId = row.CompanyId,
                 ProductId = line.ProductId,
@@ -345,9 +345,7 @@ public class FinanceService : IFinanceService
                 TaxRate = line.TaxRate,
                 SortOrder = line.SortOrder,
                 CreatedDate = DateTime.UtcNow
-            };
-            ApplyLineTotals(newLine);
-            row.Lines.Add(newLine);
+            });
         }
 
         ValidateInvoice(row);
@@ -632,7 +630,6 @@ public class FinanceService : IFinanceService
 
     private static void ApplyLineTotals(InvoiceLine line)
     {
-        if (line.Quantity <= 0) line.Quantity = 1;
         line.Discount = Math.Clamp(line.Discount, 0m, 100m);
         line.TaxRate = Math.Clamp(line.TaxRate, 0m, 100m);
         var net = InvoiceLine.LineNetAmount(line.Quantity, line.UnitPrice, line.Discount);
