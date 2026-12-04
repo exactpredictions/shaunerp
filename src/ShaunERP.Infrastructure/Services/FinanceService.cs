@@ -159,11 +159,7 @@ public class FinanceService : IFinanceService
         book.ContactNumber = update.ContactNumber;
         book.Email = update.Email;
         book.Currency = string.IsNullOrWhiteSpace(update.Currency) ? book.Currency : update.Currency.Trim();
-        book.InvoiceNumberPrefix = string.IsNullOrWhiteSpace(update.InvoiceNumberPrefix)
-            ? book.InvoiceNumberPrefix
-            : update.InvoiceNumberPrefix.Trim();
-        if (update.NextInvoiceSequence > 0)
-            book.NextInvoiceSequence = update.NextInvoiceSequence;
+        ApplyInvoiceNumbering(book, update);
         book.DefaultPaymentTerms = update.DefaultPaymentTerms;
         book.DefaultDueDays = update.DefaultDueDays > 0 ? update.DefaultDueDays : book.DefaultDueDays;
         await _db.SaveChangesAsync(ct);
@@ -597,6 +593,25 @@ public class FinanceService : IFinanceService
         tracked.NextInvoiceSequence++;
         await _db.SaveChangesAsync(ct);
         return number;
+    }
+
+    /// <summary>
+    /// Keep the live invoice series from going backwards when billing settings are saved
+    /// with a stale or template sequence. A new prefix starts a new series.
+    /// </summary>
+    private static void ApplyInvoiceNumbering(CompanyMaster book, CompanyMaster update)
+    {
+        var proposedPrefix = string.IsNullOrWhiteSpace(update.InvoiceNumberPrefix)
+            ? book.InvoiceNumberPrefix
+            : update.InvoiceNumberPrefix.Trim();
+        var prefixUnchanged = string.Equals(
+            book.InvoiceNumberPrefix, proposedPrefix, StringComparison.OrdinalIgnoreCase);
+        book.InvoiceNumberPrefix = proposedPrefix;
+        if (update.NextInvoiceSequence <= 0)
+            return;
+        book.NextInvoiceSequence = prefixUnchanged
+            ? Math.Max(book.NextInvoiceSequence, update.NextInvoiceSequence)
+            : update.NextInvoiceSequence;
     }
 
     private static void ValidateInvoice(Invoice invoice)
