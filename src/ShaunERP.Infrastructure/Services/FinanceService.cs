@@ -266,7 +266,8 @@ public class FinanceService : IFinanceService
         invoice.Discount = Math.Max(0, invoice.Discount);
 
         await ResolveCustomerNameAsync(invoice, ct);
-        ValidateInvoice(invoice);
+        // Header-only CSV create is Draft with no lines; issuing still requires lines (MarkSent).
+        ValidateInvoice(invoice, requireLines: invoice.InvoiceStatus != InvoiceStatus.Draft);
 
         if (string.IsNullOrWhiteSpace(invoice.InvoiceNumber))
             invoice.InvoiceNumber = await NextInvoiceNumberAsync(book, ct);
@@ -385,7 +386,7 @@ public class FinanceService : IFinanceService
         if (row.InvoiceStatus == InvoiceStatus.Paid)
             throw new InvalidOperationException("Paid invoices are already issued.");
 
-        ValidateInvoice(row);
+        ValidateInvoice(row, requireLines: true);
 
         if (string.IsNullOrWhiteSpace(row.InvoiceNumber))
         {
@@ -599,7 +600,7 @@ public class FinanceService : IFinanceService
         return number;
     }
 
-    private static void ValidateInvoice(Invoice invoice)
+    private static void ValidateInvoice(Invoice invoice, bool requireLines = true)
     {
         if (invoice.CustomerId is null or <= 0 && string.IsNullOrWhiteSpace(invoice.CustomerName))
             throw new InvalidOperationException("Customer is required.");
@@ -610,7 +611,7 @@ public class FinanceService : IFinanceService
             || l.UnitPrice != 0
             || l.Quantity > 0).ToList();
 
-        if (lines.Count == 0)
+        if (requireLines && lines.Count == 0)
             throw new InvalidOperationException("Add at least one invoice line.");
 
         foreach (var line in lines)
@@ -644,6 +645,18 @@ public class FinanceService : IFinanceService
     {
         foreach (var line in invoice.Lines)
             ApplyLineTotals(line);
+
+        if (invoice.Lines.Count == 0)
+        {
+            invoice.Subtotal = 0;
+            invoice.TaxTotal = 0;
+            invoice.Discount = Math.Max(0, invoice.Discount);
+            var imported = invoice.GrandTotal > 0 ? invoice.GrandTotal : invoice.Amount;
+            invoice.GrandTotal = Math.Max(0, imported);
+            invoice.Amount = invoice.GrandTotal;
+            invoice.AmountPaid = invoice.Payments?.Sum(p => p.Amount) ?? invoice.AmountPaid;
+            return;
+        }
 
         invoice.Subtotal = Math.Round(
             invoice.Lines.Sum(l => InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount)), 2);
