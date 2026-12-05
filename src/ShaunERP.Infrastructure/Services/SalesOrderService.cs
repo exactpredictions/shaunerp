@@ -173,7 +173,8 @@ public sealed class SalesOrderService : ISalesOrderService
             order.PaymentTerms = book.DefaultPaymentTerms;
         TrimHeader(order);
         await ResolveCustomerAsync(order, ct);
-        ValidateOrder(order);
+        // Header-only CSV create is Draft with no lines; Confirm still requires lines.
+        ValidateOrder(order, requireLines: false);
 
         if (string.IsNullOrWhiteSpace(order.OrderNumber))
             order.OrderNumber = await NextOrderNumberAsync(book, ct);
@@ -278,7 +279,7 @@ public sealed class SalesOrderService : ISalesOrderService
         if (row.OrderStatus is SalesOrderStatus.Invoiced or SalesOrderStatus.PartiallyInvoiced)
             return row;
 
-        ValidateOrder(row);
+        ValidateOrder(row, requireLines: true);
         if (string.IsNullOrWhiteSpace(row.OrderNumber))
         {
             var book = await _finance.GetOrCreateBillingBookAsync(ct);
@@ -496,11 +497,11 @@ public sealed class SalesOrderService : ISalesOrderService
         order.Discount = Math.Max(0, order.Discount);
     }
 
-    private static void ValidateOrder(SalesOrder order)
+    private static void ValidateOrder(SalesOrder order, bool requireLines = true)
     {
         if (order.CustomerId is null or <= 0)
             throw new InvalidOperationException("Customer is required.");
-        if (order.Lines is null || order.Lines.Count == 0)
+        if (requireLines && (order.Lines is null || order.Lines.Count == 0))
             throw new InvalidOperationException("Add at least one line item.");
         if (order.Lines.Any(l => l.Quantity <= 0))
             throw new InvalidOperationException("Line quantity must be greater than zero.");
@@ -524,6 +525,15 @@ public sealed class SalesOrderService : ISalesOrderService
         {
             line.SortOrder = i++;
             ApplyLineTotals(line);
+        }
+
+        if (order.Lines.Count == 0)
+        {
+            order.Subtotal = 0;
+            order.TaxTotal = 0;
+            order.Discount = Math.Max(0, order.Discount);
+            order.GrandTotal = Math.Max(0, order.GrandTotal);
+            return;
         }
 
         var lineNet = order.Lines.Sum(l => Math.Max(0, l.Quantity * l.UnitPrice * (1m - Math.Clamp(l.Discount, 0, 100) / 100m)));
