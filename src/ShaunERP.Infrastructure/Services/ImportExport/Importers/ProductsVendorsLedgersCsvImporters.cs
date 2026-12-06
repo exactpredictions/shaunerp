@@ -344,6 +344,9 @@ public sealed class LedgersCsvImporter : EntityCsvImporterBase
         var groups = await _db.AccountGroups
             .Where(g => g.CompanyId == companyId)
             .ToDictionaryAsync(g => g.GroupCode, g => g, StringComparer.OrdinalIgnoreCase, ct);
+        var existingById = await _db.Ledgers
+            .Where(l => l.CompanyId == companyId)
+            .ToDictionaryAsync(l => l.Id, ct);
         var created = 0; var updated = 0;
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
@@ -351,31 +354,10 @@ public sealed class LedgersCsvImporter : EntityCsvImporterBase
             foreach (var row in preview.Rows.Where(r => r.IsValid))
             {
                 var group = groups[CsvValidator.Get(row.Values, "GroupCode")];
-                CsvValidator.TryDecimal(CsvValidator.Get(row.Values, "OpeningBalance"), out var ob, out _);
-                var sideText = CsvValidator.Get(row.Values, "OpeningBalanceType");
-                var side = sideText.Equals("Credit", StringComparison.OrdinalIgnoreCase)
-                    ? BalanceSide.Credit
-                    : BalanceSide.Debit;
-                var ledger = new Ledger
-                {
-                    CompanyId = companyId,
-                    LedgerCode = CsvValidator.Get(row.Values, "LedgerCode"),
-                    LedgerName = CsvValidator.Get(row.Values, "LedgerName"),
-                    AccountGroupId = group.Id,
-                    AccountType = group.Nature,
-                    OpeningBalance = ob ?? 0,
-                    OpeningBalanceType = side,
-                    Gstin = Null(CsvValidator.Get(row.Values, "Gstin")),
-                    Pan = Null(CsvValidator.Get(row.Values, "Pan")),
-                    IsCashLedger = Bool(CsvValidator.Get(row.Values, "IsCashLedger")),
-                    IsBankLedger = Bool(CsvValidator.Get(row.Values, "IsBankLedger")),
-                    IsActive = true
-                };
-                if (row.ExistingId is int id)
-                {
-                    ledger.Id = id;
-                }
-
+                Ledger? existing = null;
+                if (row.ExistingId is int existingId)
+                    existingById.TryGetValue(existingId, out existing);
+                var ledger = MapLedgerRow(row, companyId, group, existing);
                 await _accounting.UpsertLedgerAsync(ledger, ct);
                 if (row.ExistingId is null) created++;
                 else updated++;
@@ -416,7 +398,52 @@ public sealed class LedgersCsvImporter : EntityCsvImporterBase
             ["OpeningBalance"] = "10000", ["OpeningBalanceType"] = "Debit", ["IsCashLedger"] = "false", ["IsBankLedger"] = "true"
         });
 
-    private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-    private static bool Bool(string? v) =>
-        string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || v == "1" || string.Equals(v, "yes", StringComparison.OrdinalIgnoreCase);
+    private static Ledger MapLedgerRow(CsvRowValidation row, int companyId, AccountGroup group, Ledger? existing)
+    {
+        CsvValidator.TryDecimal(CsvValidator.Get(row.Values, "OpeningBalance"), out var ob, out _);
+        var sideText = CsvValidator.Get(row.Values, "OpeningBalanceType");
+        var cashText = CsvValidator.Get(row.Values, "IsCashLedger");
+        var bankText = CsvValidator.Get(row.Values, "IsBankLedger");
+        var gstinText = CsvValidator.Get(row.Values, "Gstin");
+        var panText = CsvValidator.Get(row.Values, "Pan");
+
+        var ledger = new Ledger
+        {
+            CompanyId = companyId,
+            LedgerCode = CsvValidator.Get(row.Values, "LedgerCode"),
+            LedgerName = CsvValidator.Get(row.Values, "LedgerName"),
+            AccountGroupId = group.Id,
+            AccountType = group.Nature,
+            OpeningBalance = ob ?? existing?.OpeningBalance ?? 0,
+            OpeningBalanceType = ParseBalanceSide(sideText) ?? existing?.OpeningBalanceType ?? BalanceSide.Debit,
+            Gstin = string.IsNullOrWhiteSpace(gstinText) ? existing?.Gstin : gstinText,
+            Pan = string.IsNullOrWhiteSpace(panText) ? existing?.Pan : panText,
+            IsCashLedger = ParseBool(cashText) ?? existing?.IsCashLedger ?? false,
+            IsBankLedger = ParseBool(bankText) ?? existing?.IsBankLedger ?? false,
+            IsActive = existing?.IsActive ?? true
+        };
+        if (existing is not null)
+            ledger.Id = existing.Id;
+        return ledger;
+    }
+
+    private static BalanceSide? ParseBalanceSide(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        return value.Equals("Credit", StringComparison.OrdinalIgnoreCase)
+            ? BalanceSide.Credit
+            : BalanceSide.Debit;
+    }
+
+    private static bool? ParseBool(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1"
+            || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase) || value == "0"
+            || string.Equals(value, "no", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return null;
+    }
 }
