@@ -247,9 +247,7 @@ public sealed class ProductionInitializationService : IProductionInitializationS
                 profile.LegalName = ProductionCompanyName;
                 profile.TradingName ??= "Shaun Infomedia";
                 profile.Country ??= "India";
-                // Keep statutory blank for production fill-in
-                profile.PrimaryGstin = null;
-                profile.PrimaryPan = null;
+                // Re-running init must not wipe GSTIN/PAN already entered for go-live.
             }
 
             var gst = await _db.CompanyGstSettings.FirstOrDefaultAsync(g => g.CompanyId == company.Id, ct);
@@ -261,11 +259,6 @@ public sealed class ProductionInitializationService : IProductionInitializationS
                     GstRegistered = false,
                     RegistrationType = Core.Accounting.GstRegistrationType.Unregistered
                 });
-            }
-            else
-            {
-                gst.Gstin = null;
-                gst.GstRegistered = false;
             }
 
             var book = await _db.CompanyMasters.FirstOrDefaultAsync(b => b.TenantCompanyId == company.Id, ct);
@@ -291,7 +284,7 @@ public sealed class ProductionInitializationService : IProductionInitializationS
                 book.Name = "Shaun Infomedia";
                 book.LegalName = ProductionCompanyName;
                 book.Currency = "INR";
-                book.TaxId = null;
+                // Keep TaxId — a retry after go-live must not blank the billing GSTIN.
             }
 
             await _db.SaveChangesAsync(ct);
@@ -306,7 +299,7 @@ public sealed class ProductionInitializationService : IProductionInitializationS
                 afterValues: ProductionCompanyName,
                 ct: ct);
 
-            messages.Add("Production company shell ready with blank statutory fields.");
+            messages.Add("Production company shell ready. Existing GSTIN/PAN/TaxId were left unchanged.");
             return new ProductionInitResult
             {
                 Success = true,
