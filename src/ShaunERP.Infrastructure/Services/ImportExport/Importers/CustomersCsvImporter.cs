@@ -113,19 +113,19 @@ public sealed class CustomersCsvImporter : EntityCsvImporterBase
                     }
 
                     existing.CompanyName = CsvValidator.Get(row.Values, "CompanyName");
-                    existing.PrimaryContact = NullIfEmpty(CsvValidator.Get(row.Values, "PrimaryContact"));
-                    existing.Email = NullIfEmpty(CsvValidator.Get(row.Values, "Email"));
-                    existing.PhoneNumber = NullIfEmpty(CsvValidator.Get(row.Values, "PhoneNumber"));
-                    existing.BillingAddress = NullIfEmpty(CsvValidator.Get(row.Values, "BillingAddress"));
-                    existing.PaymentTerms = NullIfEmpty(CsvValidator.Get(row.Values, "PaymentTerms"));
-                    existing.CreditLimit = credit;
-                    existing.TaxId = NullIfEmpty(CsvValidator.Get(row.Values, "TaxId"));
-                    existing.Industry = NullIfEmpty(CsvValidator.Get(row.Values, "Industry"));
-                    existing.Website = NullIfEmpty(CsvValidator.Get(row.Values, "Website"));
-                    existing.CustomerType = NullIfEmpty(CsvValidator.Get(row.Values, "CustomerType")) ?? "Business";
-                    existing.Territory = NullIfEmpty(CsvValidator.Get(row.Values, "Territory"));
-                    existing.Tags = NullIfEmpty(CsvValidator.Get(row.Values, "Tags"));
                     existing.AccountNumber = CsvValidator.Get(row.Values, "AccountNumber");
+                    existing.PrimaryContact = KeepIfBlank(CsvValidator.Get(row.Values, "PrimaryContact"), existing.PrimaryContact);
+                    existing.Email = KeepIfBlank(CsvValidator.Get(row.Values, "Email"), existing.Email);
+                    existing.PhoneNumber = KeepIfBlank(CsvValidator.Get(row.Values, "PhoneNumber"), existing.PhoneNumber);
+                    existing.BillingAddress = KeepIfBlank(CsvValidator.Get(row.Values, "BillingAddress"), existing.BillingAddress);
+                    existing.PaymentTerms = KeepIfBlank(CsvValidator.Get(row.Values, "PaymentTerms"), existing.PaymentTerms);
+                    existing.CreditLimit = credit ?? existing.CreditLimit;
+                    existing.TaxId = KeepIfBlank(CsvValidator.Get(row.Values, "TaxId"), existing.TaxId);
+                    existing.Industry = KeepIfBlank(CsvValidator.Get(row.Values, "Industry"), existing.Industry);
+                    existing.Website = KeepIfBlank(CsvValidator.Get(row.Values, "Website"), existing.Website);
+                    existing.CustomerType = KeepIfBlank(CsvValidator.Get(row.Values, "CustomerType"), existing.CustomerType) ?? "Business";
+                    existing.Territory = KeepIfBlank(CsvValidator.Get(row.Values, "Territory"), existing.Territory);
+                    existing.Tags = KeepIfBlank(CsvValidator.Get(row.Values, "Tags"), existing.Tags);
                     await _crm.UpdateCustomerAsync(id, existing, ct);
                     updated++;
                 }
@@ -241,4 +241,7 @@ public sealed class CustomersCsvImporter : EntityCsvImporterBase
 
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string? KeepIfBlank(string? incoming, string? existing) =>
+        string.IsNullOrWhiteSpace(incoming) ? existing : incoming.Trim();
 }
