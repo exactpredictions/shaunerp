@@ -119,29 +119,32 @@ public sealed class ProjectsCsvImporter : EntityCsvImporterBase
                     customerName = customer.CompanyName;
                 }
 
-                var priority = ParseEnum(CsvValidator.Get(row.Values, "Priority"), ProjectPriority.Medium);
-                var status = ParseEnum(CsvValidator.Get(row.Values, "ProjectStatus"), ProjectStatus.Draft);
-                var health = ParseEnum(CsvValidator.Get(row.Values, "HealthStatus"), ProjectHealthStatus.OnTrack);
-                var billing = ParseEnum(CsvValidator.Get(row.Values, "BillingType"), ProjectBillingType.TimeAndMaterial);
+                var priority = TryParseEnum<ProjectPriority>(CsvValidator.Get(row.Values, "Priority"));
+                var status = TryParseEnum<ProjectStatus>(CsvValidator.Get(row.Values, "ProjectStatus"));
+                var health = TryParseEnum<ProjectHealthStatus>(CsvValidator.Get(row.Values, "HealthStatus"));
+                var billing = TryParseEnum<ProjectBillingType>(CsvValidator.Get(row.Values, "BillingType"));
 
                 if (row.ExistingId is int id)
                 {
                     var project = await _db.Projects.FirstAsync(p => p.Id == id && p.CompanyId == companyId, ct);
                     project.Name = CsvValidator.Get(row.Values, "Name");
-                    project.Description = Null(CsvValidator.Get(row.Values, "Description"));
-                    project.CustomerId = customerId;
-                    project.CustomerName = customerName;
-                    project.ProjectType = Null(CsvValidator.Get(row.Values, "ProjectType"));
-                    project.Priority = priority;
-                    project.ProjectStatus = status;
-                    project.HealthStatus = health;
-                    project.PlannedStartDate = start;
-                    project.PlannedEndDate = end;
+                    project.Description = Null(CsvValidator.Get(row.Values, "Description")) ?? project.Description;
+                    if (customerName is not null)
+                    {
+                        project.CustomerId = customerId;
+                        project.CustomerName = customerName;
+                    }
+                    project.ProjectType = Null(CsvValidator.Get(row.Values, "ProjectType")) ?? project.ProjectType;
+                    project.Priority = priority ?? project.Priority;
+                    project.ProjectStatus = status ?? project.ProjectStatus;
+                    project.HealthStatus = health ?? project.HealthStatus;
+                    project.PlannedStartDate = start ?? project.PlannedStartDate;
+                    project.PlannedEndDate = end ?? project.PlannedEndDate;
                     project.Budget = budget ?? project.Budget;
                     project.CurrencyCode = Null(CsvValidator.Get(row.Values, "CurrencyCode")) ?? project.CurrencyCode;
-                    project.BillingType = billing;
-                    project.Tags = Null(CsvValidator.Get(row.Values, "Tags"));
-                    project.Notes = Null(CsvValidator.Get(row.Values, "Notes"));
+                    project.BillingType = billing ?? project.BillingType;
+                    project.Tags = Null(CsvValidator.Get(row.Values, "Tags")) ?? project.Tags;
+                    project.Notes = Null(CsvValidator.Get(row.Values, "Notes")) ?? project.Notes;
                     project.UpdatedDate = DateTime.UtcNow;
                     updated++;
                 }
@@ -156,14 +159,14 @@ public sealed class ProjectsCsvImporter : EntityCsvImporterBase
                         CustomerId = customerId,
                         CustomerName = customerName,
                         ProjectType = Null(CsvValidator.Get(row.Values, "ProjectType")),
-                        Priority = priority,
-                        ProjectStatus = status,
-                        HealthStatus = health,
+                        Priority = priority ?? ProjectPriority.Medium,
+                        ProjectStatus = status ?? ProjectStatus.Draft,
+                        HealthStatus = health ?? ProjectHealthStatus.OnTrack,
                         PlannedStartDate = start,
                         PlannedEndDate = end,
                         Budget = budget ?? 0,
                         CurrencyCode = Null(CsvValidator.Get(row.Values, "CurrencyCode")) ?? "INR",
-                        BillingType = billing,
+                        BillingType = billing ?? ProjectBillingType.TimeAndMaterial,
                         Tags = Null(CsvValidator.Get(row.Values, "Tags")),
                         Notes = Null(CsvValidator.Get(row.Values, "Notes")),
                         CreatedDate = DateTime.UtcNow
@@ -259,10 +262,10 @@ public sealed class ProjectsCsvImporter : EntityCsvImporterBase
             errors.Add($"Invalid {field} '{value}'.");
     }
 
-    private static TEnum ParseEnum<TEnum>(string? value, TEnum defaultValue) where TEnum : struct, Enum =>
+    private static TEnum? TryParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
         !string.IsNullOrWhiteSpace(value) && Enum.TryParse<TEnum>(value.Trim(), true, out var parsed)
             ? parsed
-            : defaultValue;
+            : null;
 }
 
 public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
@@ -491,28 +494,32 @@ public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
                 if (assigneeEmail is not null && userByEmail.TryGetValue(assigneeEmail, out var uid))
                     assigneeId = uid;
 
-                var priority = ParseEnum(CsvValidator.Get(row.Values, "Priority"), ProjectPriority.Medium);
-                var status = ParseEnum(CsvValidator.Get(row.Values, "TaskStatus"), ProjectTaskStatus.Backlog);
-                var isBillable = Bool(CsvValidator.Get(row.Values, "IsBillable"), true);
+                var priority = TryParseEnum<ProjectPriority>(CsvValidator.Get(row.Values, "Priority"));
+                var status = TryParseEnum<ProjectTaskStatus>(CsvValidator.Get(row.Values, "TaskStatus"));
+                var isBillable = TryBool(CsvValidator.Get(row.Values, "IsBillable"));
 
                 if (row.ExistingId is int id)
                 {
                     var task = await _db.ProjectTasks.FirstAsync(t => t.Id == id && t.CompanyId == companyId, ct);
                     task.Name = CsvValidator.Get(row.Values, "Name");
-                    task.Description = Null(CsvValidator.Get(row.Values, "Description"));
-                    task.PhaseId = phaseId;
-                    task.MilestoneId = milestoneId;
-                    task.ParentTaskId = parentTask?.Id;
-                    task.AssigneeUserId = assigneeId;
-                    task.Priority = priority;
-                    task.TaskStatus = status;
-                    task.StartDate = start;
-                    task.DueDate = due;
+                    task.Description = Null(CsvValidator.Get(row.Values, "Description")) ?? task.Description;
+                    if (phaseName is not null)
+                        task.PhaseId = phaseId;
+                    if (milestoneName is not null)
+                        task.MilestoneId = milestoneId;
+                    if (parentNumber is not null)
+                        task.ParentTaskId = parentTask?.Id;
+                    if (assigneeEmail is not null)
+                        task.AssigneeUserId = assigneeId;
+                    task.Priority = priority ?? task.Priority;
+                    task.TaskStatus = status ?? task.TaskStatus;
+                    task.StartDate = start ?? task.StartDate;
+                    task.DueDate = due ?? task.DueDate;
                     task.EstimatedHours = hours ?? task.EstimatedHours;
-                    task.IsBillable = isBillable;
-                    task.Tags = Null(CsvValidator.Get(row.Values, "Tags"));
+                    task.IsBillable = isBillable ?? task.IsBillable;
+                    task.Tags = Null(CsvValidator.Get(row.Values, "Tags")) ?? task.Tags;
                     task.UpdatedDate = DateTime.UtcNow;
-                    if (status == ProjectTaskStatus.Completed)
+                    if (task.TaskStatus == ProjectTaskStatus.Completed)
                     {
                         task.CompletedDate ??= DateTime.UtcNow;
                         task.ProgressPercent = 100;
@@ -523,6 +530,7 @@ public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
                 }
                 else
                 {
+                    var resolvedStatus = status ?? ProjectTaskStatus.Backlog;
                     var task = new ProjectTask
                     {
                         CompanyId = companyId,
@@ -535,16 +543,16 @@ public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
                         ParentTask = parentTask,
                         ParentTaskId = parentTask is { Id: > 0 } ? parentTask.Id : null,
                         AssigneeUserId = assigneeId,
-                        Priority = priority,
-                        TaskStatus = status,
+                        Priority = priority ?? ProjectPriority.Medium,
+                        TaskStatus = resolvedStatus,
                         StartDate = start,
                         DueDate = due,
                         EstimatedHours = hours ?? 0,
-                        IsBillable = isBillable,
+                        IsBillable = isBillable ?? true,
                         Tags = Null(CsvValidator.Get(row.Values, "Tags")),
                         CreatedDate = DateTime.UtcNow
                     };
-                    if (status == ProjectTaskStatus.Completed)
+                    if (resolvedStatus == ProjectTaskStatus.Completed)
                     {
                         task.CompletedDate = DateTime.UtcNow;
                         task.ProgressPercent = 100;
@@ -642,9 +650,9 @@ public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
-    private static bool Bool(string? v, bool defaultValue) =>
+    private static bool? TryBool(string? v) =>
         string.IsNullOrWhiteSpace(v)
-            ? defaultValue
+            ? null
             : string.Equals(v, "true", StringComparison.OrdinalIgnoreCase)
               || v == "1"
               || string.Equals(v, "yes", StringComparison.OrdinalIgnoreCase);
@@ -656,10 +664,10 @@ public sealed class ProjectTasksCsvImporter : EntityCsvImporterBase
             errors.Add($"Invalid {field} '{value}'.");
     }
 
-    private static TEnum ParseEnum<TEnum>(string? value, TEnum defaultValue) where TEnum : struct, Enum =>
+    private static TEnum? TryParseEnum<TEnum>(string? value) where TEnum : struct, Enum =>
         !string.IsNullOrWhiteSpace(value) && Enum.TryParse<TEnum>(value.Trim(), true, out var parsed)
             ? parsed
-            : defaultValue;
+            : null;
 
     private sealed class ProjectTaskKeyComparer : IEqualityComparer<(int ProjectId, string Number)>
     {
