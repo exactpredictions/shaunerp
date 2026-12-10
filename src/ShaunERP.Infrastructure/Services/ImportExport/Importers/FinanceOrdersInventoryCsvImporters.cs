@@ -493,9 +493,12 @@ public sealed class InventoryItemsCsvImporter : EntityCsvImporterBase
                 {
                     var item = await _db.InventoryItems.FirstAsync(i => i.Id == id && i.CompanyId == companyId, ct);
                     item.ItemName = CsvValidator.Get(row.Values, "ItemName");
-                    item.ItemType = Null(CsvValidator.Get(row.Values, "ItemType")) ?? "Goods";
-                    item.HsnCode = Null(CsvValidator.Get(row.Values, "HsnCode"));
-                    item.IsInventoryItem = Bool(CsvValidator.Get(row.Values, "IsInventoryItem"), true);
+                    // Optional CSV cells are omitted on name-only updates. Do not treat blank as
+                    // Goods / null HSN / inventory=true — that reclassifies live service SKUs
+                    // and wipes GST HSN codes used on invoices.
+                    item.ItemType = Null(CsvValidator.Get(row.Values, "ItemType")) ?? item.ItemType;
+                    item.HsnCode = Null(CsvValidator.Get(row.Values, "HsnCode")) ?? item.HsnCode;
+                    item.IsInventoryItem = TryBool(CsvValidator.Get(row.Values, "IsInventoryItem")) ?? item.IsInventoryItem;
                     updated++;
                 }
                 else
@@ -507,7 +510,7 @@ public sealed class InventoryItemsCsvImporter : EntityCsvImporterBase
                         ItemName = CsvValidator.Get(row.Values, "ItemName"),
                         ItemType = Null(CsvValidator.Get(row.Values, "ItemType")) ?? "Goods",
                         HsnCode = Null(CsvValidator.Get(row.Values, "HsnCode")),
-                        IsInventoryItem = Bool(CsvValidator.Get(row.Values, "IsInventoryItem"), true),
+                        IsInventoryItem = TryBool(CsvValidator.Get(row.Values, "IsInventoryItem")) ?? true,
                         IsActive = true
                     });
                     created++;
@@ -550,9 +553,9 @@ public sealed class InventoryItemsCsvImporter : EntityCsvImporterBase
         });
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-    private static bool Bool(string? v, bool defaultValue) =>
+    private static bool? TryBool(string? v) =>
         string.IsNullOrWhiteSpace(v)
-            ? defaultValue
+            ? null
             : string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || v == "1" || string.Equals(v, "yes", StringComparison.OrdinalIgnoreCase);
 }
 
