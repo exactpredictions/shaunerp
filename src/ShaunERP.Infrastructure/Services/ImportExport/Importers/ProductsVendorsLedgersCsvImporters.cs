@@ -78,29 +78,36 @@ public sealed class ProductsCsvImporter : EntityCsvImporterBase
             {
                 CsvValidator.TryDecimal(CsvValidator.Get(row.Values, "UnitPrice"), out var price, out _);
                 CsvValidator.TryDecimal(CsvValidator.Get(row.Values, "TaxRate"), out var tax, out _);
-                var product = new CrmProduct
-                {
-                    CompanyId = companyId,
-                    ProductCode = CsvValidator.Get(row.Values, "ProductCode"),
-                    Name = CsvValidator.Get(row.Values, "Name"),
-                    UnitPrice = price ?? 0,
-                    CurrencyCode = Null(CsvValidator.Get(row.Values, "CurrencyCode")) ?? "INR",
-                    Category = Null(CsvValidator.Get(row.Values, "Category")),
-                    ProductFamily = Null(CsvValidator.Get(row.Values, "ProductFamily")),
-                    UnitOfMeasure = Null(CsvValidator.Get(row.Values, "UnitOfMeasure")) ?? "Each",
-                    TaxRate = tax,
-                    Description = Null(CsvValidator.Get(row.Values, "Description")),
-                    IsActive = true
-                };
                 if (row.ExistingId is int id)
                 {
-                    product.Id = id;
-                    await _crm.UpdateProductAsync(id, product, ct);
+                    var existing = await _crm.GetProductAsync(id, ct);
+                    if (existing is null)
+                    {
+                        continue;
+                    }
+
+                    existing.ProductCode = CsvValidator.Get(row.Values, "ProductCode");
+                    existing.Name = CsvValidator.Get(row.Values, "Name");
+                    OverlayOptionalCatalogFields(existing, row.Values, price, tax);
+                    await _crm.UpdateProductAsync(id, existing, ct);
                     updated++;
                 }
                 else
                 {
-                    await _crm.CreateProductAsync(product, ct);
+                    await _crm.CreateProductAsync(new CrmProduct
+                    {
+                        CompanyId = companyId,
+                        ProductCode = CsvValidator.Get(row.Values, "ProductCode"),
+                        Name = CsvValidator.Get(row.Values, "Name"),
+                        UnitPrice = price ?? 0,
+                        CurrencyCode = Null(CsvValidator.Get(row.Values, "CurrencyCode")) ?? "INR",
+                        Category = Null(CsvValidator.Get(row.Values, "Category")),
+                        ProductFamily = Null(CsvValidator.Get(row.Values, "ProductFamily")),
+                        UnitOfMeasure = Null(CsvValidator.Get(row.Values, "UnitOfMeasure")) ?? "Each",
+                        TaxRate = tax,
+                        Description = Null(CsvValidator.Get(row.Values, "Description")),
+                        IsActive = true
+                    }, ct);
                     created++;
                 }
             }
@@ -138,6 +145,53 @@ public sealed class ProductsCsvImporter : EntityCsvImporterBase
             ["ProductCode"] = "SAMPLE-PRD-002", ["Name"] = "SAMPLE Product B", ["UnitPrice"] = "1499.00",
             ["CurrencyCode"] = "INR", ["Category"] = "Goods", ["TaxRate"] = "18"
         });
+
+    private static void OverlayOptionalCatalogFields(
+        CrmProduct product,
+        IReadOnlyDictionary<string, string> values,
+        decimal? price,
+        decimal? tax)
+    {
+        if (price is not null)
+        {
+            product.UnitPrice = price.Value;
+        }
+
+        if (tax is not null)
+        {
+            product.TaxRate = tax;
+        }
+
+        var currency = Null(CsvValidator.Get(values, "CurrencyCode"));
+        if (currency is not null)
+        {
+            product.CurrencyCode = currency;
+        }
+
+        var category = Null(CsvValidator.Get(values, "Category"));
+        if (category is not null)
+        {
+            product.Category = category;
+        }
+
+        var family = Null(CsvValidator.Get(values, "ProductFamily"));
+        if (family is not null)
+        {
+            product.ProductFamily = family;
+        }
+
+        var uom = Null(CsvValidator.Get(values, "UnitOfMeasure"));
+        if (uom is not null)
+        {
+            product.UnitOfMeasure = uom;
+        }
+
+        var description = Null(CsvValidator.Get(values, "Description"));
+        if (description is not null)
+        {
+            product.Description = description;
+        }
+    }
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }
