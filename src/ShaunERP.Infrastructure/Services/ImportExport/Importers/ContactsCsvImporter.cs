@@ -59,18 +59,22 @@ public sealed class ContactsCsvImporter : EntityCsvImporterBase
             if (!CsvValidator.TryRequired(CsvValidator.Get(values, "LastName"), "LastName", out var e3)) errors.Add(e3!);
             if (!CsvValidator.TryEmail(email, out var e4) && e4 is not null) errors.Add(e4);
 
-            var account = CsvValidator.Get(values, "AccountNumber");
-            if (!string.IsNullOrWhiteSpace(account) && !customers.ContainsKey(account))
-            {
-                warnings.Add($"Customer account '{account}' not found; contact will be created without customer link.");
-            }
-
             int? existingId = null;
             var action = "Create";
             if (!string.IsNullOrWhiteSpace(email) && byEmail.TryGetValue(email, out var id))
             {
                 existingId = id;
                 action = "Update";
+            }
+
+            var account = CsvValidator.Get(values, "AccountNumber");
+            if (!string.IsNullOrWhiteSpace(account) && !customers.ContainsKey(account))
+            {
+                warnings.Add($"Customer account '{account}' not found; contact will be created without customer link.");
+            }
+            else if (string.IsNullOrWhiteSpace(account) && action == "Update")
+            {
+                warnings.Add("AccountNumber omitted; existing customer, account, and prospect links will be kept.");
             }
 
             rows.Add(new CsvRowValidation
@@ -109,28 +113,22 @@ public sealed class ContactsCsvImporter : EntityCsvImporterBase
                     customerId = cid;
                 }
 
-                var contact = new Contact
-                {
-                    CompanyId = companyId,
-                    Email = CsvValidator.Get(row.Values, "Email"),
-                    FirstName = CsvValidator.Get(row.Values, "FirstName"),
-                    LastName = CsvValidator.Get(row.Values, "LastName"),
-                    Phone = Null(CsvValidator.Get(row.Values, "Phone")),
-                    Mobile = Null(CsvValidator.Get(row.Values, "Mobile")),
-                    Title = Null(CsvValidator.Get(row.Values, "Title")),
-                    Department = Null(CsvValidator.Get(row.Values, "Department")),
-                    CustomerId = customerId,
-                    Tags = Null(CsvValidator.Get(row.Values, "Tags"))
-                };
-
                 if (row.ExistingId is int id)
                 {
-                    contact.Id = id;
-                    await _crm.UpdateContactAsync(id, contact, ct);
+                    var existing = await _crm.GetContactAsync(id, ct);
+                    if (existing is null)
+                    {
+                        continue;
+                    }
+
+                    PatchContactFromCsv(existing, row.Values, customerId, overlayOptional: true);
+                    await _crm.UpdateContactAsync(id, existing, ct);
                     updated++;
                 }
                 else
                 {
+                    var contact = new Contact { CompanyId = companyId };
+                    PatchContactFromCsv(contact, row.Values, customerId, overlayOptional: false);
                     await _crm.CreateContactAsync(contact, ct);
                     created++;
                 }
@@ -194,6 +192,42 @@ public sealed class ContactsCsvImporter : EntityCsvImporterBase
             ["Title"] = "Director",
             ["Tags"] = "import"
         });
+
+    private static void PatchContactFromCsv(
+        Contact contact,
+        IReadOnlyDictionary<string, string> values,
+        int? customerId,
+        bool overlayOptional)
+    {
+        contact.Email = CsvValidator.Get(values, "Email");
+        contact.FirstName = CsvValidator.Get(values, "FirstName");
+        contact.LastName = CsvValidator.Get(values, "LastName");
+
+        Overlay(contact, values, "Phone", (c, v) => c.Phone = v, overlayOptional);
+        Overlay(contact, values, "Mobile", (c, v) => c.Mobile = v, overlayOptional);
+        Overlay(contact, values, "Title", (c, v) => c.Title = v, overlayOptional);
+        Overlay(contact, values, "Department", (c, v) => c.Department = v, overlayOptional);
+        Overlay(contact, values, "Tags", (c, v) => c.Tags = v, overlayOptional);
+
+        if (customerId is not null || !overlayOptional)
+        {
+            contact.CustomerId = customerId;
+        }
+    }
+
+    private static void Overlay(
+        Contact contact,
+        IReadOnlyDictionary<string, string> values,
+        string key,
+        Action<Contact, string?> assign,
+        bool overlayOptional)
+    {
+        var raw = CsvValidator.Get(values, key);
+        if (!overlayOptional || !string.IsNullOrWhiteSpace(raw))
+        {
+            assign(contact, Null(raw));
+        }
+    }
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }
