@@ -209,6 +209,11 @@ public sealed class OpportunitiesCsvImporter : EntityCsvImporterBase
                 action = "Update";
             }
 
+            if (string.IsNullOrWhiteSpace(acct) && action == "Update")
+            {
+                warnings.Add("CustomerAccountNumber omitted; existing customer, conversion, and close fields will be kept.");
+            }
+
             rows.Add(new CsvRowValidation
             {
                 RowNumber = n, IsValid = errors.Count == 0, Action = action, Values = values,
@@ -240,27 +245,24 @@ public sealed class OpportunitiesCsvImporter : EntityCsvImporterBase
                     customerId = cid;
                 }
 
-                var deal = new Opportunity
-                {
-                    CompanyId = companyId,
-                    DealName = CsvValidator.Get(row.Values, "DealName"),
-                    Amount = amount ?? 0,
-                    Stage = Null(CsvValidator.Get(row.Values, "Stage")) ?? "Qualification",
-                    Probability = probability.HasValue ? (double)probability.Value : null,
-                    CustomerId = customerId,
-                    CurrencyCode = Null(CsvValidator.Get(row.Values, "CurrencyCode")) ?? "INR",
-                    ClosingDate = close,
-                    DealOwner = Null(CsvValidator.Get(row.Values, "DealOwner")),
-                    Tags = Null(CsvValidator.Get(row.Values, "Tags"))
-                };
                 if (row.ExistingId is int id)
                 {
-                    deal.Id = id;
-                    await _crm.UpdateOpportunityAsync(id, deal, ct);
+                    var existing = await _crm.GetOpportunityAsync(id, ct);
+                    if (existing is null)
+                    {
+                        continue;
+                    }
+
+                    PatchOpportunityFromCsv(
+                        existing, row.Values, amount, probability, close, customerId, overlayOptional: true);
+                    await _crm.UpdateOpportunityAsync(id, existing, ct);
                     updated++;
                 }
                 else
                 {
+                    var deal = new Opportunity { CompanyId = companyId };
+                    PatchOpportunityFromCsv(
+                        deal, row.Values, amount, probability, close, customerId, overlayOptional: false);
                     await _crm.CreateOpportunityAsync(deal, ct);
                     created++;
                 }
@@ -302,6 +304,67 @@ public sealed class OpportunitiesCsvImporter : EntityCsvImporterBase
             ["DealName"] = "SAMPLE Deal Beta", ["Amount"] = "120000", ["Stage"] = "Proposal",
             ["Probability"] = "60", ["CurrencyCode"] = "INR", ["Tags"] = "import"
         });
+
+    private static void PatchOpportunityFromCsv(
+        Opportunity deal,
+        IReadOnlyDictionary<string, string> values,
+        decimal? amount,
+        decimal? probability,
+        DateTime? close,
+        int? customerId,
+        bool overlayOptional)
+    {
+        deal.DealName = CsvValidator.Get(values, "DealName");
+
+        if (amount.HasValue || !overlayOptional)
+        {
+            deal.Amount = amount ?? 0;
+        }
+
+        var stage = Null(CsvValidator.Get(values, "Stage"));
+        if (stage is not null || !overlayOptional)
+        {
+            deal.Stage = stage ?? "Qualification";
+        }
+
+        if (probability.HasValue || !overlayOptional)
+        {
+            deal.Probability = probability.HasValue ? (double)probability.Value : null;
+        }
+
+        if (customerId is not null || !overlayOptional)
+        {
+            deal.CustomerId = customerId;
+        }
+
+        var currency = Null(CsvValidator.Get(values, "CurrencyCode"));
+        if (currency is not null || !overlayOptional)
+        {
+            deal.CurrencyCode = currency ?? "INR";
+        }
+
+        if (close.HasValue || !overlayOptional)
+        {
+            deal.ClosingDate = close;
+        }
+
+        Overlay(deal, values, "DealOwner", (d, v) => d.DealOwner = v, overlayOptional);
+        Overlay(deal, values, "Tags", (d, v) => d.Tags = v, overlayOptional);
+    }
+
+    private static void Overlay(
+        Opportunity deal,
+        IReadOnlyDictionary<string, string> values,
+        string key,
+        Action<Opportunity, string?> assign,
+        bool overlayOptional)
+    {
+        var raw = CsvValidator.Get(values, key);
+        if (!overlayOptional || !string.IsNullOrWhiteSpace(raw))
+        {
+            assign(deal, Null(raw));
+        }
+    }
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 }
