@@ -214,8 +214,8 @@ public sealed class VendorsCsvImporter : EntityCsvImporterBase
                 {
                     var vendor = await _db.Vendors.FirstAsync(v => v.Id == id, ct);
                     vendor.Name = CsvValidator.Get(row.Values, "Name");
-                    vendor.Email = Null(CsvValidator.Get(row.Values, "Email"));
-                    vendor.Phone = Null(CsvValidator.Get(row.Values, "Phone"));
+                    vendor.Email = KeepIfBlank(CsvValidator.Get(row.Values, "Email"), vendor.Email);
+                    vendor.Phone = KeepIfBlank(CsvValidator.Get(row.Values, "Phone"), vendor.Phone);
                     updated++;
                 }
                 else
@@ -261,6 +261,9 @@ public sealed class VendorsCsvImporter : EntityCsvImporterBase
         new Dictionary<string, string> { ["Name"] = "SAMPLE Vendor Two", ["Email"] = "sample.vendor2@example.com" });
 
     private static string? Null(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+    private static string? KeepIfBlank(string? incoming, string? existing) =>
+        string.IsNullOrWhiteSpace(incoming) ? existing : incoming.Trim();
 }
 
 public sealed class LedgersCsvImporter : EntityCsvImporterBase
