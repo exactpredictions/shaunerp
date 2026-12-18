@@ -178,7 +178,10 @@ public sealed class SalesOrderService : ISalesOrderService
         if (string.IsNullOrWhiteSpace(order.OrderNumber))
             order.OrderNumber = await NextOrderNumberAsync(book, ct);
         else
+        {
             order.OrderNumber = order.OrderNumber.Trim();
+            await EnsureOrderNumberAvailableAsync(order.OrderNumber, excludeId: null, ct);
+        }
 
         foreach (var line in order.Lines)
         {
@@ -218,7 +221,12 @@ public sealed class SalesOrderService : ISalesOrderService
         row.OrderDate = NormalizeUtc(update.OrderDate) ?? row.OrderDate;
         row.RequestedDeliveryDate = NormalizeUtc(update.RequestedDeliveryDate);
         if (row.OrderStatus == SalesOrderStatus.Draft && !string.IsNullOrWhiteSpace(update.OrderNumber))
-            row.OrderNumber = update.OrderNumber.Trim();
+        {
+            var nextNumber = update.OrderNumber.Trim();
+            if (!string.Equals(row.OrderNumber, nextNumber, StringComparison.OrdinalIgnoreCase))
+                await EnsureOrderNumberAvailableAsync(nextNumber, row.Id, ct);
+            row.OrderNumber = nextNumber;
+        }
 
         await ResolveCustomerAsync(row, ct);
 
@@ -451,10 +459,36 @@ public sealed class SalesOrderService : ISalesOrderService
             book.NextOrderSequence = 1001;
 
         var tracked = await _db.CompanyMasters.FirstAsync(b => b.Id == book.Id, ct);
-        var number = $"{tracked.OrderNumberPrefix}{tracked.NextOrderSequence}";
-        tracked.NextOrderSequence++;
-        await _db.SaveChangesAsync(ct);
-        return number;
+        if (string.IsNullOrWhiteSpace(tracked.OrderNumberPrefix))
+            tracked.OrderNumberPrefix = "SO-";
+        if (tracked.NextOrderSequence < 1)
+            tracked.NextOrderSequence = 1001;
+
+        for (var i = 0; i < 10_000; i++)
+        {
+            var number = $"{tracked.OrderNumberPrefix}{tracked.NextOrderSequence}";
+            tracked.NextOrderSequence++;
+            if (!await OrderNumberTakenAsync(number, excludeId: null, ct))
+            {
+                await _db.SaveChangesAsync(ct);
+                return number;
+            }
+        }
+
+        throw new InvalidOperationException("Could not allocate a unique sales order number.");
+    }
+
+    private async Task EnsureOrderNumberAvailableAsync(string number, int? excludeId, CancellationToken ct)
+    {
+        if (await OrderNumberTakenAsync(number, excludeId, ct))
+            throw new InvalidOperationException($"Sales order number '{number}' is already in use.");
+    }
+
+    private Task<bool> OrderNumberTakenAsync(string number, int? excludeId, CancellationToken ct)
+    {
+        var key = number.ToLowerInvariant();
+        return TenantOrders(_db.SalesOrders)
+            .AnyAsync(o => o.OrderNumber.ToLower() == key && (excludeId == null || o.Id != excludeId), ct);
     }
 
     private async Task ResolveCustomerAsync(SalesOrder order, CancellationToken ct)

@@ -271,7 +271,10 @@ public class FinanceService : IFinanceService
         if (string.IsNullOrWhiteSpace(invoice.InvoiceNumber))
             invoice.InvoiceNumber = await NextInvoiceNumberAsync(book, ct);
         else
+        {
             invoice.InvoiceNumber = invoice.InvoiceNumber.Trim();
+            await EnsureInvoiceNumberAvailableAsync(invoice.InvoiceNumber, excludeId: null, ct);
+        }
 
         foreach (var line in invoice.Lines)
         {
@@ -317,7 +320,12 @@ public class FinanceService : IFinanceService
 
         // Number is locked once issued (non-draft)
         if (row.InvoiceStatus == InvoiceStatus.Draft && !string.IsNullOrWhiteSpace(update.InvoiceNumber))
-            row.InvoiceNumber = update.InvoiceNumber.Trim();
+        {
+            var nextNumber = update.InvoiceNumber.Trim();
+            if (!string.Equals(row.InvoiceNumber, nextNumber, StringComparison.OrdinalIgnoreCase))
+                await EnsureInvoiceNumberAvailableAsync(nextNumber, row.Id, ct);
+            row.InvoiceNumber = nextNumber;
+        }
         row.InvoiceDate = NormalizeUtc(update.InvoiceDate) ?? row.InvoiceDate;
         row.DueDate = NormalizeUtc(update.DueDate);
         row.CurrencyCode = update.CurrencyCode;
@@ -591,12 +599,33 @@ public class FinanceService : IFinanceService
 
     private async Task<string> NextInvoiceNumberAsync(CompanyMaster book, CancellationToken ct)
     {
-        // Reload tracked book for sequence bump
+        // Reload tracked book for sequence bump. Skip numbers already used by a typed/custom invoice.
         var tracked = await _db.CompanyMasters.FirstAsync(b => b.Id == book.Id, ct);
-        var number = $"{tracked.InvoiceNumberPrefix}{tracked.NextInvoiceSequence:D4}";
-        tracked.NextInvoiceSequence++;
-        await _db.SaveChangesAsync(ct);
-        return number;
+        for (var i = 0; i < 10_000; i++)
+        {
+            var number = $"{tracked.InvoiceNumberPrefix}{tracked.NextInvoiceSequence:D4}";
+            tracked.NextInvoiceSequence++;
+            if (!await InvoiceNumberTakenAsync(number, excludeId: null, ct))
+            {
+                await _db.SaveChangesAsync(ct);
+                return number;
+            }
+        }
+
+        throw new InvalidOperationException("Could not allocate a unique invoice number.");
+    }
+
+    private async Task EnsureInvoiceNumberAvailableAsync(string number, int? excludeId, CancellationToken ct)
+    {
+        if (await InvoiceNumberTakenAsync(number, excludeId, ct))
+            throw new InvalidOperationException($"Invoice number '{number}' is already in use.");
+    }
+
+    private Task<bool> InvoiceNumberTakenAsync(string number, int? excludeId, CancellationToken ct)
+    {
+        var key = number.ToLowerInvariant();
+        return TenantInvoices(_db.Invoices)
+            .AnyAsync(i => i.InvoiceNumber.ToLower() == key && (excludeId == null || i.Id != excludeId), ct);
     }
 
     private static void ValidateInvoice(Invoice invoice)
