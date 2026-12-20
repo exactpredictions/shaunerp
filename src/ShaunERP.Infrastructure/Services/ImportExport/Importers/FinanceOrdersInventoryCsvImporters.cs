@@ -321,9 +321,10 @@ public sealed class SalesOrdersCsvImporter : EntityCsvImporterBase
         var existing = await _db.SalesOrders.AsNoTracking()
             .Where(o => o.CompanyId == companyId)
             .ToDictionaryAsync(o => o.OrderNumber, o => o.Id, StringComparer.OrdinalIgnoreCase, ct);
-        var customers = await _db.CrmCustomers.AsNoTracking()
+        var customerRows = await _db.CrmCustomers.AsNoTracking()
             .Where(c => c.CompanyId == companyId && c.AccountNumber != null)
-            .ToDictionaryAsync(c => c.AccountNumber!, c => c, StringComparer.OrdinalIgnoreCase, ct);
+            .ToListAsync(ct);
+        var customers = FirstByIgnoreCase(customerRows, c => c.AccountNumber, c => c);
 
         var rows = new List<CsvRowValidation>();
         var n = 1;
@@ -360,9 +361,10 @@ public sealed class SalesOrdersCsvImporter : EntityCsvImporterBase
 
     public override async Task<CsvImportResult> ApplyAsync(CsvImportPreview preview, int companyId, CancellationToken ct = default)
     {
-        var customers = await _db.CrmCustomers
+        var customerRows = await _db.CrmCustomers
             .Where(c => c.CompanyId == companyId && c.AccountNumber != null)
-            .ToDictionaryAsync(c => c.AccountNumber!, c => c, StringComparer.OrdinalIgnoreCase, ct);
+            .ToListAsync(ct);
+        var customers = FirstByIgnoreCase(customerRows, c => c.AccountNumber, c => c);
         var created = 0; var updated = 0;
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try

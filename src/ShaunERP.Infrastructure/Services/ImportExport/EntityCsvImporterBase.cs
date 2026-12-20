@@ -45,4 +45,19 @@ public abstract class EntityCsvImporterBase : IEntityCsvImporter
         var data = rows.Select(r => headers.Select(h => r.TryGetValue(h, out var v) ? v : string.Empty));
         return CsvParser.ToCsv(headers, data);
     }
+
+    /// <summary>
+    /// Builds a case-insensitive dictionary, keeping the first row when keys collide.
+    /// Customer account numbers are not unique, so <c>ToDictionary</c> throws on a live catalog.
+    /// </summary>
+    protected static Dictionary<string, TValue> FirstByIgnoreCase<TSource, TValue>(
+        IEnumerable<TSource> source,
+        Func<TSource, string?> keySelector,
+        Func<TSource, TValue> valueSelector)
+    {
+        return source
+            .Where(item => !string.IsNullOrWhiteSpace(keySelector(item)))
+            .GroupBy(item => keySelector(item)!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => valueSelector(g.First()), StringComparer.OrdinalIgnoreCase);
+    }
 }

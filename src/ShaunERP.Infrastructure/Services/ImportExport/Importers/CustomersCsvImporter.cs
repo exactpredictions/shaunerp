@@ -43,9 +43,7 @@ public sealed class CustomersCsvImporter : EntityCsvImporterBase
             .Where(c => c.CompanyId == companyId && c.AccountNumber != null)
             .Select(c => new { c.Id, c.AccountNumber })
             .ToListAsync(ct);
-        var byAccount = existing
-            .Where(x => !string.IsNullOrWhiteSpace(x.AccountNumber))
-            .ToDictionary(x => x.AccountNumber!, x => x.Id, StringComparer.OrdinalIgnoreCase);
+        var byAccount = FirstByIgnoreCase(existing, x => x.AccountNumber, x => x.Id);
 
         var rows = new List<CsvRowValidation>();
         var rowNum = 1;

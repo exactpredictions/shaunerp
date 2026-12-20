@@ -42,9 +42,11 @@ public sealed class ContactsCsvImporter : EntityCsvImporterBase
             .GroupBy(c => c.Email!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
 
-        var customers = await _db.CrmCustomers.AsNoTracking()
+        var customerRows = await _db.CrmCustomers.AsNoTracking()
             .Where(c => c.CompanyId == companyId && c.AccountNumber != null)
-            .ToDictionaryAsync(c => c.AccountNumber!, c => c.Id, StringComparer.OrdinalIgnoreCase, ct);
+            .Select(c => new { c.Id, c.AccountNumber })
+            .ToListAsync(ct);
+        var customers = FirstByIgnoreCase(customerRows, c => c.AccountNumber, c => c.Id);
 
         var rows = new List<CsvRowValidation>();
         var n = 1;
@@ -91,9 +93,11 @@ public sealed class ContactsCsvImporter : EntityCsvImporterBase
 
     public override async Task<CsvImportResult> ApplyAsync(CsvImportPreview preview, int companyId, CancellationToken ct = default)
     {
-        var customers = await _db.CrmCustomers
+        var customerRows = await _db.CrmCustomers
             .Where(c => c.CompanyId == companyId && c.AccountNumber != null)
-            .ToDictionaryAsync(c => c.AccountNumber!, c => c.Id, StringComparer.OrdinalIgnoreCase, ct);
+            .Select(c => new { c.Id, c.AccountNumber })
+            .ToListAsync(ct);
+        var customers = FirstByIgnoreCase(customerRows, c => c.AccountNumber, c => c.Id);
 
         var created = 0;
         var updated = 0;
