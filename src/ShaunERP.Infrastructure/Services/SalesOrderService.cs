@@ -204,6 +204,9 @@ public sealed class SalesOrderService : ISalesOrderService
         if (row.OrderStatus is SalesOrderStatus.Cancelled or SalesOrderStatus.Invoiced)
             throw new InvalidOperationException("Cancelled or fully invoiced orders cannot be edited.");
 
+        if (update.CustomerId != row.CustomerId && await InvoicingHasStartedAsync(row, ct))
+            throw new InvalidOperationException("Customer cannot be changed after invoicing has started.");
+
         row.CustomerId = update.CustomerId;
         row.QuoteId = update.QuoteId;
         row.PurchaseOrderNumber = NullIfBlank(update.PurchaseOrderNumber);
@@ -455,6 +458,19 @@ public sealed class SalesOrderService : ISalesOrderService
         tracked.NextOrderSequence++;
         await _db.SaveChangesAsync(ct);
         return number;
+    }
+
+    private async Task<bool> InvoicingHasStartedAsync(SalesOrder order, CancellationToken ct)
+    {
+        if (order.OrderStatus is SalesOrderStatus.PartiallyInvoiced or SalesOrderStatus.Invoiced)
+            return true;
+        if (order.AmountInvoiced > 0.01m)
+            return true;
+        return await _db.Invoices.AnyAsync(
+            i => i.SalesOrderId == order.Id
+                 && i.CompanyId == order.CompanyId
+                 && i.InvoiceStatus != InvoiceStatus.Void,
+            ct);
     }
 
     private async Task ResolveCustomerAsync(SalesOrder order, CancellationToken ct)

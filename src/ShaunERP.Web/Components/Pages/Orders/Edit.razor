@@ -55,7 +55,7 @@
                         <input class="readonly-field" value="@_model.DisplayStatus" readonly tabindex="-1" />
                     </label>
                     <label>Customer
-                        <InputSelect @bind-Value="_customerIdStr" @bind-Value:after="OnCustomerChangedAsync" disabled="@_isLocked">
+                        <InputSelect @bind-Value="_customerIdStr" @bind-Value:after="OnCustomerChangedAsync" disabled="@_customerLocked">
                             <option value="">— Select CRM customer —</option>
                             @foreach (var c in _customers)
                             {
@@ -294,6 +294,11 @@
 
     private bool _isDraft => _model.OrderStatus == SalesOrderStatus.Draft;
     private bool _isLocked => _model.OrderStatus is SalesOrderStatus.Cancelled or SalesOrderStatus.Invoiced;
+    private bool _customerLocked =>
+        _isLocked
+        || _model.OrderStatus == SalesOrderStatus.PartiallyInvoiced
+        || _model.AmountInvoiced > 0.01m
+        || (_model.Invoices?.Any(i => i.InvoiceStatus != InvoiceStatus.Void) == true);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -376,6 +381,7 @@
 
     private async Task OnCustomerChangedAsync()
     {
+        if (_customerLocked) return;
         MarkDirty();
         if (!int.TryParse(_customerIdStr, out var cid) || cid <= 0) { _model.CustomerId = null; return; }
         var customer = _customers.FirstOrDefault(c => c.Id == cid);
