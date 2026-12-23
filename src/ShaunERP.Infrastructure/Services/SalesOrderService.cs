@@ -168,6 +168,9 @@ public sealed class SalesOrderService : ISalesOrderService
         order.OrderDate = NormalizeUtc(order.OrderDate) ?? DateTime.UtcNow;
         order.RequestedDeliveryDate = NormalizeUtc(order.RequestedDeliveryDate);
         order.OrderStatus = SalesOrderStatus.Draft;
+        // Billed amount is derived from live invoices, not a copied create payload.
+        order.AmountInvoiced = 0;
+        order.Invoices = new List<Invoice>();
         order.CurrencyCode = string.IsNullOrWhiteSpace(order.CurrencyCode) ? book.Currency : order.CurrencyCode;
         if (string.IsNullOrWhiteSpace(order.PaymentTerms))
             order.PaymentTerms = book.DefaultPaymentTerms;
