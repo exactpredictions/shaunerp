@@ -636,8 +636,8 @@ public class FinanceService : IFinanceService
         line.Discount = Math.Clamp(line.Discount, 0m, 100m);
         line.TaxRate = Math.Clamp(line.TaxRate, 0m, 100m);
         var net = InvoiceLine.LineNetAmount(line.Quantity, line.UnitPrice, line.Discount);
-        line.TaxAmount = Math.Round(net * (line.TaxRate / 100m), 2);
-        line.LineTotal = Math.Round(net + line.TaxAmount, 2);
+        line.TaxAmount = Math.Round(net * (line.TaxRate / 100m), 2, MidpointRounding.AwayFromZero);
+        line.LineTotal = Math.Round(net + line.TaxAmount, 2, MidpointRounding.AwayFromZero);
     }
 
     private static void RecalcInvoiceTotals(Invoice invoice)
@@ -646,11 +646,12 @@ public class FinanceService : IFinanceService
             ApplyLineTotals(line);
 
         invoice.Subtotal = Math.Round(
-            invoice.Lines.Sum(l => InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount)), 2);
-        invoice.TaxTotal = Math.Round(invoice.Lines.Sum(l => l.TaxAmount), 2);
+            invoice.Lines.Sum(l => InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount)), 2,
+            MidpointRounding.AwayFromZero);
+        invoice.TaxTotal = Math.Round(invoice.Lines.Sum(l => l.TaxAmount), 2, MidpointRounding.AwayFromZero);
         invoice.Discount = Math.Max(0, invoice.Discount);
         var afterDiscount = Math.Max(0, invoice.Subtotal - invoice.Discount);
-        invoice.GrandTotal = Math.Round(afterDiscount + invoice.TaxTotal, 2);
+        invoice.GrandTotal = Math.Round(afterDiscount + invoice.TaxTotal, 2, MidpointRounding.AwayFromZero);
         invoice.Amount = invoice.GrandTotal;
         invoice.AmountPaid = invoice.Payments?.Sum(p => p.Amount) ?? invoice.AmountPaid;
     }

@@ -571,14 +571,14 @@
     private void RecalcLiveTotals()
     {
         if (_model.Discount < 0) _model.Discount = 0;
-        _liveSubtotal = Math.Round(_lines.Sum(l => InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount)), 2);
+        _liveSubtotal = Math.Round(_lines.Sum(l => InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount)), 2, MidpointRounding.AwayFromZero);
         _liveTax = Math.Round(_lines.Sum(l =>
         {
             var net = InvoiceLine.LineNetAmount(l.Quantity, l.UnitPrice, l.Discount);
-            return Math.Round(net * (Math.Clamp(l.TaxRate, 0, 100) / 100m), 2);
-        }), 2);
+            return Math.Round(net * (Math.Clamp(l.TaxRate, 0, 100) / 100m), 2, MidpointRounding.AwayFromZero);
+        }), 2, MidpointRounding.AwayFromZero);
         var afterDisc = Math.Max(0, _liveSubtotal - Math.Max(0, _model.Discount));
-        _liveGrand = Math.Round(afterDisc + _liveTax, 2);
+        _liveGrand = Math.Round(afterDisc + _liveTax, 2, MidpointRounding.AwayFromZero);
         _totalsVersion++;
     }
 
@@ -591,8 +591,8 @@
     private static decimal ComputeLineTotal(InvoiceLine line)
     {
         var net = InvoiceLine.LineNetAmount(line.Quantity, line.UnitPrice, line.Discount);
-        var tax = Math.Round(net * (Math.Clamp(line.TaxRate, 0, 100) / 100m), 2);
-        return Math.Round(net + tax, 2);
+        var tax = Math.Round(net * (Math.Clamp(line.TaxRate, 0, 100) / 100m), 2, MidpointRounding.AwayFromZero);
+        return Math.Round(net + tax, 2, MidpointRounding.AwayFromZero);
     }
 
     private static string LineDescription(InvoiceLine line)
