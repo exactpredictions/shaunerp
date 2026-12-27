@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ShaunERP.Core.Identity;
 
 public class Company : BaseEntity
@@ -17,6 +19,7 @@ public class User : BaseEntity
     public string Email { get; set; } = string.Empty;
     public string? PhoneNumber { get; set; }
     public string Username { get; set; } = string.Empty;
+    [JsonIgnore]
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public bool IsSystemAdmin { get; set; }
