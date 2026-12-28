@@ -836,6 +836,8 @@ public sealed partial class ProjectManagementService
         var userId = entry.UserId > 0 ? entry.UserId : RequireUserId();
         if (userId != _tenant.UserId)
             EnsureAccess(Permissions.ProjectsTimesheetsApprove);
+        if (!await IsCompanyUserAsync(userId, project.CompanyId, ct))
+            throw new InvalidOperationException("That user does not belong to this account.");
         if (entry.Hours <= 0)
             throw new InvalidOperationException("Log more than zero hours.");
         if (entry.Hours > 24)

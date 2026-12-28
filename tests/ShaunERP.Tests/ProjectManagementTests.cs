@@ -166,6 +166,58 @@ public class ProjectManagementTests
     }
 
     [Fact]
+    public async Task CreateTimesheet_RejectsUserFromAnotherCompany()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var service = NewService(db, companyId: 1, userId: 10);
+
+        var project = await service.CreateProjectAsync(new Project { Name = "Internal" });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateTimesheetAsync(new ProjectTimesheet
+            {
+                ProjectId = project.Id,
+                UserId = 20,
+                Hours = 8,
+                WorkDate = new DateTime(2026, 2, 10)
+            }));
+
+        Assert.Contains("does not belong", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(await db.ProjectTimesheets.ToListAsync());
+        Assert.Equal(0, (await service.GetProjectAsync(project.Id))!.ActualHours);
+    }
+
+    [Fact]
+    public async Task CreateTimesheet_AllowsLoggingForSameCompanyColleague()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        db.Users.Add(new User
+        {
+            Id = 11, Username = "colleague", Email = "colleague@example.com",
+            FirstName = "Col", LastName = "League", PasswordHash = "x"
+        });
+        db.CompanyUsers.Add(new CompanyUser { Id = 3, UserId = 11, CompanyId = 1 });
+        await db.SaveChangesAsync();
+
+        var service = NewService(db, companyId: 1, userId: 10);
+        var project = await service.CreateProjectAsync(new Project { Name = "Staffed" });
+
+        var entry = await service.CreateTimesheetAsync(new ProjectTimesheet
+        {
+            ProjectId = project.Id,
+            UserId = 11,
+            Hours = 2,
+            WorkDate = new DateTime(2026, 2, 11)
+        });
+
+        Assert.Equal(11, entry.UserId);
+        Assert.Equal(1, entry.CompanyId);
+        Assert.Single(await db.ProjectTimesheets.ToListAsync());
+    }
+
+    [Fact]
     public async Task MissingPermission_BlocksProjectCreation()
     {
         await using var db = NewDb();
