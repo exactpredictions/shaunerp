@@ -166,6 +166,83 @@ public class ProjectManagementTests
     }
 
     [Fact]
+    public async Task CreateProject_RejectsManagerFromAnotherTenant()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => companyOne.CreateProjectAsync(new Project { Name = "Cross tenant", ManagerUserId = 20 }));
+        Assert.Contains("does not belong to this account", ex.Message);
+
+        Assert.Empty(db.Projects.Where(p => p.CompanyId == 1));
+        Assert.Empty(db.ProjectMembers);
+    }
+
+    [Fact]
+    public async Task CreateProject_DoesNotInsertNestedManagerUser()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var userCount = db.Users.Count();
+
+        var project = await companyOne.CreateProjectAsync(new Project
+        {
+            Name = "No graph insert",
+            ManagerUser = new User
+            {
+                Username = "backdoor",
+                Email = "backdoor@example.com",
+                FirstName = "Back",
+                LastName = "Door",
+                PasswordHash = "stolen",
+                IsSystemAdmin = true
+            }
+        });
+
+        Assert.True(project.Id > 0);
+        Assert.Equal(userCount, db.Users.Count());
+        Assert.Null(await db.Users.FirstOrDefaultAsync(u => u.Username == "backdoor"));
+    }
+
+    [Fact]
+    public async Task UpdateProject_RejectsOwnerFromAnotherTenant()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var project = await companyOne.CreateProjectAsync(new Project { Name = "Owned" });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => companyOne.UpdateProjectAsync(project.Id, new Project { Name = "Owned", OwnerUserId = 20 }));
+        Assert.Contains("does not belong to this account", ex.Message);
+
+        var stored = await db.Projects.AsNoTracking().FirstAsync(p => p.Id == project.Id);
+        Assert.Equal(10, stored.OwnerUserId);
+        Assert.Null(stored.ManagerUserId);
+    }
+
+    [Fact]
+    public async Task CreateProject_AddsSameCompanyManagerAsMember()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        db.Users.Add(new User { Id = 11, Username = "mgr", Email = "mgr@example.com", FirstName = "Mgr", LastName = "User", PasswordHash = "x" });
+        db.CompanyUsers.Add(new CompanyUser { Id = 3, UserId = 11, CompanyId = 1 });
+        await db.SaveChangesAsync();
+
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var project = await companyOne.CreateProjectAsync(new Project { Name = "Staffed", ManagerUserId = 11 });
+
+        Assert.Equal(11, project.ManagerUserId);
+        var members = await companyOne.ListMembersAsync(project.Id);
+        Assert.Contains(members, m => m.UserId == 11 && m.ProjectRole == "Project manager");
+        Assert.Contains(members, m => m.UserId == 10 && m.ProjectRole == "Owner");
+    }
+
+    [Fact]
     public async Task MissingPermission_BlocksProjectCreation()
     {
         await using var db = NewDb();

@@ -345,6 +345,10 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         await ResolveCustomerAsync(project, ct);
         project.OwnerUserId ??= _tenant.UserId;
         if (string.IsNullOrWhiteSpace(project.CurrencyCode)) project.CurrencyCode = "INR";
+        await EnsureProjectUsersInCompanyAsync(project.ManagerUserId, project.OwnerUserId, companyId, ct);
+        project.ManagerUser = null;
+        project.OwnerUser = null;
+        project.Customer = null;
 
         _db.Projects.Add(project);
         await _db.SaveChangesAsync(ct);
@@ -372,6 +376,7 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         row.SalesOrderId = update.SalesOrderId;
         row.ProjectType = NullIfBlank(update.ProjectType);
         row.Department = NullIfBlank(update.Department);
+        await EnsureProjectUsersInCompanyAsync(update.ManagerUserId, update.OwnerUserId, row.CompanyId, ct);
         row.ManagerUserId = update.ManagerUserId;
         row.OwnerUserId = update.OwnerUserId;
         row.Priority = update.Priority;
@@ -1013,6 +1018,15 @@ public sealed partial class ProjectManagementService : IProjectManagementService
 
     private Task<bool> IsCompanyUserAsync(int userId, int companyId, CancellationToken ct) =>
         _db.CompanyUsers.AsNoTracking().AnyAsync(cu => cu.UserId == userId && cu.CompanyId == companyId, ct);
+
+    private async Task EnsureProjectUsersInCompanyAsync(
+        int? managerUserId, int? ownerUserId, int companyId, CancellationToken ct)
+    {
+        if (managerUserId is > 0 && !await IsCompanyUserAsync(managerUserId.Value, companyId, ct))
+            throw new InvalidOperationException("Project manager does not belong to this account.");
+        if (ownerUserId is > 0 && !await IsCompanyUserAsync(ownerUserId.Value, companyId, ct))
+            throw new InvalidOperationException("Project owner does not belong to this account.");
+    }
 
     private async Task ResolveCustomerAsync(Project project, CancellationToken ct)
     {
