@@ -166,6 +166,84 @@ public class ProjectManagementTests
     }
 
     [Fact]
+    public async Task CreateIssue_RejectsOwnerFromAnotherTenant()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var project = await companyOne.CreateProjectAsync(new Project { Name = "Delivery" });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => companyOne.CreateIssueAsync(new Issue
+            {
+                ProjectId = project.Id,
+                Title = "Scope gap",
+                OwnerUserId = 20
+            }));
+        Assert.Contains("does not belong to this account", ex.Message);
+        Assert.Empty(db.Issues);
+    }
+
+    [Fact]
+    public async Task CreateRisk_AllowsSameCompanyOwner_AndUpdateRejectsCrossTenant()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        db.Users.Add(new User { Id = 11, Username = "owner", Email = "owner@example.com", FirstName = "Own", LastName = "Er", PasswordHash = "x" });
+        db.CompanyUsers.Add(new CompanyUser { Id = 3, UserId = 11, CompanyId = 1 });
+        await db.SaveChangesAsync();
+
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var project = await companyOne.CreateProjectAsync(new Project { Name = "Delivery" });
+        var risk = await companyOne.CreateRiskAsync(new ProjectRisk
+        {
+            ProjectId = project.Id,
+            Description = "Vendor delay",
+            Probability = 3,
+            Impact = 4,
+            OwnerUserId = 11
+        });
+
+        Assert.Equal(11, risk.OwnerUserId);
+        var listed = await companyOne.ListRisksAsync(project.Id);
+        Assert.Single(listed);
+        Assert.Equal(11, listed[0].OwnerUserId);
+        Assert.NotNull(listed[0].OwnerUser);
+        Assert.Equal(11, listed[0].OwnerUser!.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => companyOne.UpdateRiskAsync(risk.Id, new ProjectRisk
+            {
+                Description = "Vendor delay",
+                Probability = 3,
+                Impact = 4,
+                OwnerUserId = 20
+            }));
+        Assert.Contains("does not belong to this account", ex.Message);
+
+        var stored = await db.ProjectRisks.AsNoTracking().FirstAsync(r => r.Id == risk.Id);
+        Assert.Equal(11, stored.OwnerUserId);
+    }
+
+    [Fact]
+    public async Task CreatePhase_RejectsOwnerFromAnotherTenant()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var companyOne = NewService(db, companyId: 1, userId: 10);
+        var project = await companyOne.CreateProjectAsync(new Project { Name = "Delivery" });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => companyOne.CreatePhaseAsync(project.Id, new ProjectPhase
+            {
+                Name = "Build",
+                OwnerUserId = 20
+            }));
+        Assert.Contains("does not belong to this account", ex.Message);
+        Assert.Empty(db.ProjectPhases);
+    }
+
+    [Fact]
     public async Task MissingPermission_BlocksProjectCreation()
     {
         await using var db = NewDb();
