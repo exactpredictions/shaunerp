@@ -559,6 +559,7 @@ public sealed partial class ProjectManagementService
         var project = await RequireProjectAsync(issue.ProjectId, ct);
         if (string.IsNullOrWhiteSpace(issue.Title))
             throw new InvalidOperationException("Issue title is required.");
+        await EnsureOwnerInCompanyAsync(issue.OwnerUserId, project.CompanyId, ct);
 
         var row = new Issue
         {
@@ -591,6 +592,7 @@ public sealed partial class ProjectManagementService
         var row = await _db.Issues.FirstOrDefaultAsync(i => i.Id == id && i.CompanyId == companyId, ct);
         if (row is null) return null;
         await RequireProjectAsync(row.ProjectId, ct);
+        await EnsureOwnerInCompanyAsync(update.OwnerUserId, companyId, ct);
 
         row.Title = string.IsNullOrWhiteSpace(update.Title) ? row.Title : update.Title.Trim();
         row.Description = NullIfBlank(update.Description);
@@ -635,6 +637,7 @@ public sealed partial class ProjectManagementService
         var project = await RequireProjectAsync(risk.ProjectId, ct);
         if (string.IsNullOrWhiteSpace(risk.Description))
             throw new InvalidOperationException("Risk description is required.");
+        await EnsureOwnerInCompanyAsync(risk.OwnerUserId, project.CompanyId, ct);
 
         var row = new ProjectRisk
         {
@@ -665,6 +668,7 @@ public sealed partial class ProjectManagementService
         var row = await _db.ProjectRisks.FirstOrDefaultAsync(r => r.Id == id && r.CompanyId == companyId, ct);
         if (row is null) return null;
         await RequireProjectAsync(row.ProjectId, ct);
+        await EnsureOwnerInCompanyAsync(update.OwnerUserId, companyId, ct);
 
         row.Description = string.IsNullOrWhiteSpace(update.Description) ? row.Description : update.Description.Trim();
         row.Probability = Math.Clamp(update.Probability, 1, 5);

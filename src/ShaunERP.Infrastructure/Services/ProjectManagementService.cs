@@ -636,6 +636,7 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         var project = await RequireProjectAsync(projectId, ct);
         if (string.IsNullOrWhiteSpace(phase.Name))
             throw new InvalidOperationException("Phase name is required.");
+        await EnsureOwnerInCompanyAsync(phase.OwnerUserId, project.CompanyId, ct);
 
         var row = new ProjectPhase
         {
@@ -662,6 +663,7 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         var row = await _db.ProjectPhases.FirstOrDefaultAsync(p => p.Id == phaseId && p.CompanyId == companyId, ct);
         if (row is null) return null;
         await RequireProjectAsync(row.ProjectId, ct);
+        await EnsureOwnerInCompanyAsync(update.OwnerUserId, companyId, ct);
 
         row.Name = string.IsNullOrWhiteSpace(update.Name) ? row.Name : update.Name.Trim();
         row.Description = NullIfBlank(update.Description);
@@ -712,6 +714,7 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         var project = await RequireProjectAsync(projectId, ct);
         if (string.IsNullOrWhiteSpace(milestone.Name))
             throw new InvalidOperationException("Milestone name is required.");
+        await EnsureOwnerInCompanyAsync(milestone.OwnerUserId, project.CompanyId, ct);
 
         var row = new ProjectMilestone
         {
@@ -738,6 +741,7 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         var row = await _db.ProjectMilestones.FirstOrDefaultAsync(m => m.Id == milestoneId && m.CompanyId == companyId, ct);
         if (row is null) return null;
         await RequireProjectAsync(row.ProjectId, ct);
+        await EnsureOwnerInCompanyAsync(update.OwnerUserId, companyId, ct);
 
         row.PhaseId = update.PhaseId;
         row.Name = string.IsNullOrWhiteSpace(update.Name) ? row.Name : update.Name.Trim();
@@ -1013,6 +1017,12 @@ public sealed partial class ProjectManagementService : IProjectManagementService
 
     private Task<bool> IsCompanyUserAsync(int userId, int companyId, CancellationToken ct) =>
         _db.CompanyUsers.AsNoTracking().AnyAsync(cu => cu.UserId == userId && cu.CompanyId == companyId, ct);
+
+    private async Task EnsureOwnerInCompanyAsync(int? ownerUserId, int companyId, CancellationToken ct)
+    {
+        if (ownerUserId is > 0 && !await IsCompanyUserAsync(ownerUserId.Value, companyId, ct))
+            throw new InvalidOperationException("Owner does not belong to this account.");
+    }
 
     private async Task ResolveCustomerAsync(Project project, CancellationToken ct)
     {
