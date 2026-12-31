@@ -158,7 +158,7 @@ public class UserManagementService : IUserManagementService
             return (false, "Username, email and password are required.", null);
         }
 
-        if (await _db.Users.AnyAsync(u => u.Username == username || u.Email == email, ct))
+        if (await LoginKeyTakenAsync(username, email, exceptUserId: null, ct))
         {
             return (false, "Username or email already exists.", null);
         }
@@ -210,7 +210,7 @@ public class UserManagementService : IUserManagementService
         }
 
         var email = request.Email.Trim().ToLowerInvariant();
-        if (await _db.Users.AnyAsync(u => u.Id != id && u.Email == email, ct))
+        if (await LoginKeyTakenAsync(user.Username, email, exceptUserId: id, ct))
         {
             return (false, "Email already in use.", null);
         }
@@ -282,6 +282,16 @@ public class UserManagementService : IUserManagementService
         return await q.OrderBy(r => r.Name)
             .Select(r => new RoleDto(r.Id, r.Name, r.Description, r.CompanyId))
             .ToListAsync(ct);
+    }
+
+    private Task<bool> LoginKeyTakenAsync(string username, string email, int? exceptUserId, CancellationToken ct)
+    {
+        var usernameKey = username.Trim().ToLowerInvariant();
+        var emailKey = email.Trim().ToLowerInvariant();
+        return _db.Users.AnyAsync(u =>
+            (exceptUserId == null || u.Id != exceptUserId) &&
+            (u.Username.ToLower() == usernameKey || u.Email.ToLower() == usernameKey
+             || u.Username.ToLower() == emailKey || u.Email.ToLower() == emailKey), ct);
     }
 
     private void EnsureUsersAccess(string permission)

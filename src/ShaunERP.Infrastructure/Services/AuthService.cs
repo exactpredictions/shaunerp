@@ -47,17 +47,17 @@ public class AuthService : IAuthService
 
     public async Task<AuthResult> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
-        var exists = await _db.Users.AnyAsync(
-            u => u.Username == request.Username || u.Email == request.Email, ct);
-        if (exists)
+        var username = request.Username.Trim();
+        var email = request.Email.Trim().ToLowerInvariant();
+        if (await LoginKeyTakenAsync(username, email, exceptUserId: null, ct))
         {
             return new AuthResult(false, null, null, "Username or email already exists.", null, null, null);
         }
 
         var user = new User
         {
-            Username = request.Username.Trim(),
-            Email = request.Email.Trim().ToLowerInvariant(),
+            Username = username,
+            Email = email,
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
@@ -107,8 +107,12 @@ public class AuthService : IAuthService
     public async Task<AuthResult> LoginAsync(LoginRequest request, CancellationToken ct = default)
     {
         var key = request.UsernameOrEmail.Trim().ToLowerInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(
-            u => u.Username.ToLower() == key || u.Email.ToLower() == key, ct);
+        var matches = await _db.Users
+            .Where(u => u.Username.ToLower() == key || u.Email.ToLower() == key)
+            .ToListAsync(ct);
+        // Username wins when one user's username equals another's email (login accepts either).
+        var user = matches.FirstOrDefault(u => u.Username.ToLower() == key)
+            ?? matches.FirstOrDefault();
 
         if (user is null || !user.IsActive)
         {
@@ -236,6 +240,16 @@ public class AuthService : IAuthService
 
         var dto = new UserDto(user.Id, user.Username, user.Email, user.FirstName, user.LastName, user.IsSystemAdmin, user.MustChangePassword);
         return new AuthResult(true, encoded, expires, null, dto, snapshot.CompanyId, snapshot.CompanyName);
+    }
+
+    private Task<bool> LoginKeyTakenAsync(string username, string email, int? exceptUserId, CancellationToken ct)
+    {
+        var usernameKey = username.Trim().ToLowerInvariant();
+        var emailKey = email.Trim().ToLowerInvariant();
+        return _db.Users.AnyAsync(u =>
+            (exceptUserId == null || u.Id != exceptUserId) &&
+            (u.Username.ToLower() == usernameKey || u.Email.ToLower() == usernameKey
+             || u.Username.ToLower() == emailKey || u.Email.ToLower() == emailKey), ct);
     }
 
     private static CompanyModule CreateModule(int companyId, string key, string name) => new()
