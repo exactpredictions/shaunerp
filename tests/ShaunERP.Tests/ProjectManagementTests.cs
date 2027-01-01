@@ -166,6 +166,48 @@ public class ProjectManagementTests
     }
 
     [Fact]
+    public async Task CreateProject_IgnoresClientTimesheetsMembersAndActuals()
+    {
+        await using var db = NewDb();
+        await SeedCompaniesAsync(db);
+        var service = NewService(db, companyId: 1, userId: 10);
+
+        var created = await service.CreateProjectAsync(new Project
+        {
+            Name = "Copied payload",
+            ActualHours = 400,
+            ActualCost = 99_000,
+            ActualLabourCost = 12_000,
+            ProgressPercent = 80,
+            Timesheets =
+            {
+                new ProjectTimesheet
+                {
+                    UserId = 10,
+                    Hours = 24,
+                    BillableHours = 24,
+                    EntryStatus = TimesheetEntryStatus.Approved,
+                    WorkDate = new DateTime(2026, 1, 1)
+                }
+            },
+            Members =
+            {
+                new ProjectMember { UserId = 20, ProjectRole = "Ghost" }
+            }
+        });
+
+        Assert.Equal(0, created.ActualHours);
+        Assert.Equal(0, created.ActualCost);
+        Assert.Equal(0, created.ActualLabourCost);
+        Assert.Equal(0, created.ProgressPercent);
+        Assert.Empty(await db.ProjectTimesheets.Where(t => t.ProjectId == created.Id).ToListAsync());
+
+        var members = await db.ProjectMembers.Where(m => m.ProjectId == created.Id).ToListAsync();
+        Assert.DoesNotContain(members, m => m.UserId == 20);
+        Assert.Contains(members, m => m.UserId == 10);
+    }
+
+    [Fact]
     public async Task MissingPermission_BlocksProjectCreation()
     {
         await using var db = NewDb();

@@ -346,6 +346,12 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         project.OwnerUserId ??= _tenant.UserId;
         if (string.IsNullOrWhiteSpace(project.CurrencyCode)) project.CurrencyCode = "INR";
 
+        // POST /api/projects binds the full Project graph. EF Add would otherwise persist
+        // client timesheets (including Approved), members, tasks, and related User/Customer
+        // rows — bypassing CreateTimesheetAsync / AddMemberAsync / IsCompanyUserAsync.
+        DetachUntrustedGraph(project);
+        ResetRolledUpActuals(project);
+
         _db.Projects.Add(project);
         await _db.SaveChangesAsync(ct);
 
@@ -1034,6 +1040,34 @@ public sealed partial class ProjectManagementService : IProjectManagementService
         if (project.PlannedStartDate is { } start && project.PlannedEndDate is { } end && end.Date < start.Date)
             throw new InvalidOperationException("Planned end date cannot be before the planned start date.");
         project.Name = project.Name.Trim();
+    }
+
+    private static void DetachUntrustedGraph(Project project)
+    {
+        project.Customer = null;
+        project.ManagerUser = null;
+        project.OwnerUser = null;
+        project.Opportunity = null;
+        project.Quote = null;
+        project.SalesOrder = null;
+        project.Template = null;
+        project.Members = new List<ProjectMember>();
+        project.Phases = new List<ProjectPhase>();
+        project.Milestones = new List<ProjectMilestone>();
+        project.Tasks = new List<ProjectTask>();
+        project.Issues = new List<Issue>();
+        project.Risks = new List<ProjectRisk>();
+        project.ChangeRequests = new List<ProjectChangeRequest>();
+        project.Timesheets = new List<ProjectTimesheet>();
+    }
+
+    private static void ResetRolledUpActuals(Project project)
+    {
+        project.ActualHours = 0;
+        project.ActualCost = 0;
+        project.ActualLabourCost = 0;
+        project.ActualExpense = 0;
+        project.ProgressPercent = 0;
     }
 
     private static void NormalizeProjectDates(Project project)
