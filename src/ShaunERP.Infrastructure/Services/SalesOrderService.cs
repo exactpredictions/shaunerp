@@ -185,10 +185,18 @@ public sealed class SalesOrderService : ISalesOrderService
             line.Id = 0;
             line.CompanyId = companyId;
             line.CreatedDate = DateTime.UtcNow;
+            line.Product = null;
+            line.SalesOrder = null;
             ApplyLineTotals(line);
         }
 
         RecalcTotals(order);
+
+        // EF Add tracks the full graph. Nested Customer/Quote/Product from a copied GET/POST
+        // would insert extra catalog or CRM rows (including cross-tenant CompanyId).
+        order.Customer = null;
+        order.Quote = null;
+
         _db.SalesOrders.Add(order);
         await _db.SaveChangesAsync(ct);
         return order;

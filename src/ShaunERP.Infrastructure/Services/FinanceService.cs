@@ -278,11 +278,21 @@ public class FinanceService : IFinanceService
             line.Id = 0;
             line.CompanyId = companyId;
             line.CreatedDate = DateTime.UtcNow;
+            line.Product = null;
+            line.Invoice = null;
             ApplyLineTotals(line);
         }
 
         RecalcInvoiceTotals(invoice);
         SyncLegacyPaidFlags(invoice);
+
+        // EF Add tracks the full graph. A copied GET/POST body (or API client) that includes
+        // Customer/Product navigations would insert a new bill-to or catalog row — possibly
+        // in another tenant if CompanyId was supplied on the nested entity.
+        invoice.Customer = null;
+        invoice.FinanceCustomer = null;
+        invoice.SalesOrder = null;
+        invoice.CompanyMaster = null;
 
         _db.Invoices.Add(invoice);
         await _db.SaveChangesAsync(ct);
